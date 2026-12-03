@@ -31,13 +31,23 @@
         <div class="col-12"><hr class="my-1" /><h6 class="fw-bold mb-0">Marché</h6>
             <small class="text-muted">Saisissez le marché et ce que le chantier a le droit de dépenser. Le bénéfice s'en déduit.</small></div>
         <div class="col-md-4"><label class="form-label">Montant du marché (Ar)</label>
-            <input asp-for="MontantMarche" id="inMarche" type="number" step="0.01" class="form-control" />
+            <input asp-for="MontantMarche"
+       id="inMarche"
+       type="text"
+       inputmode="decimal"
+       class="form-control"
+       placeholder="Ex : 700,000" />
             <span asp-validation-for="MontantMarche" class="text-danger small"></span></div>
         <div class="col-md-4"><label class="form-label">Bénéfice (calculé)</label>
             <input id="inBenefice" class="form-control bg-light" readonly value="0" />
             <small class="text-muted">Marché − budget du projet.</small></div>
         <div class="col-md-4"><label class="form-label">Budget du projet (Ar)</label>
-            <input asp-for="BudgetProjet" id="inBudgetProjet" type="number" step="0.01" class="form-control" />
+            <input asp-for="BudgetProjet"
+       id="inBudgetProjet"
+       type="text"
+       inputmode="decimal"
+       class="form-control"
+       placeholder="Ex : 700,000" />
             <small class="text-muted">Ce que couvrira la prévision globale.</small>
             <span asp-validation-for="BudgetProjet" class="text-danger small"></span></div>
 
@@ -63,7 +73,12 @@
             <input asp-for="NumeroCompte" id="inNumero" class="form-control" placeholder="ex : 00012 345678 90" />
             <span asp-validation-for="NumeroCompte" class="text-danger small"></span></div>
         <div class="col-md-4"><label class="form-label">Somme perçue (Ar)</label>
-            <input asp-for="MontantEnBanque" id="inEnBanque" type="number" step="0.01" class="form-control" />
+            <input asp-for="MontantEnBanque"
+       id="inEnBanque"
+       type="text"
+       inputmode="decimal"
+       class="form-control"
+       placeholder="Ex : 700,000" />
             <small class="text-muted">Par défaut le montant du marché — corrigez si le versement est différent.</small>
             <span asp-validation-for="MontantEnBanque" class="text-danger small"></span></div>
         <div class="col-12"><label class="form-label">Observation</label>
@@ -87,14 +102,29 @@
         code   = document.getElementById('Code'),
         banqueTouchee = false;
     if (banque) banque.addEventListener('input', function(){ banqueTouchee = true; });
-    function maj(){
-      // Bénéfice = marché − budget du projet. C'est le budget qu'on saisit.
-      var v = (parseFloat(m.value)||0) - (parseFloat(bp.value)||0);
-      r.value = new Intl.NumberFormat('fr-FR').format(Math.round(v));
-      r.classList.toggle('text-danger', v < 0);
-      // Tant que l'utilisateur n'a pas saisi de montant bancaire, on recopie le marche.
-      if (banque && !banqueTouchee) banque.value = m.value;
+    function lireMontant(valeur) {
+    return Number(
+        String(valeur ?? "")
+            .replace(/\s/g, "")
+            .replace(/,/g, "")
+    ) || 0;
+}
+   function maj() {
+    var montantMarche = lireMontant(m.value);
+    var budgetProjet = lireMontant(bp.value);
+
+    var v = montantMarche - budgetProjet;
+
+    r.value = new Intl.NumberFormat('en-US', {
+        maximumFractionDigits: 2
+    }).format(v);
+
+    r.classList.toggle('text-danger', v < 0);
+
+    if (banque && !banqueTouchee) {
+        banque.value = m.value;
     }
+}
     m.addEventListener('input', maj); bp.addEventListener('input', maj); maj();
     // Numero de compte propose a partir du code chantier, modifiable.
     if (code && numero) {

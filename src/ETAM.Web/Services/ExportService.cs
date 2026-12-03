@@ -88,48 +88,71 @@ public static class ExportService
         return document.GeneratePdf();
     }
 
-    public static byte[] Excel<T>(string nomFeuille,
-        IEnumerable<T> lignes, IList<ColonneExport<T>> colonnes)
+    
+public static byte[] Excel<T>(string nomFeuille,
+    IEnumerable<T> lignes, IList<ColonneExport<T>> colonnes)
+{
+    using var wb = new XLWorkbook();
+
+    var feuille = new string(nomFeuille.Where(c => !"[]:*?/\\".Contains(c)).ToArray());
+    if (feuille.Length > 31) feuille = feuille[..31];
+
+    var ws = wb.Worksheets.Add(
+        string.IsNullOrWhiteSpace(feuille) ? "Export" : feuille);
+
+    for (int c = 0; c < colonnes.Count; c++)
+        ws.Cell(1, c + 1).Value = colonnes[c].Titre;
+
+    ws.Row(1).Style.Font.Bold = true;
+    ws.Row(1).Style.Fill.BackgroundColor = XLColor.FromHtml(Bleu);
+    ws.Row(1).Style.Font.FontColor = XLColor.White;
+
+    int r = 2;
+
+    foreach (var item in lignes)
     {
-        using var wb = new XLWorkbook();
-        // Excel limite les noms d'onglet à 31 caractères et interdit certains symboles.
-        var feuille = new string(nomFeuille.Where(c => !"[]:*?/\\".Contains(c)).ToArray());
-        if (feuille.Length > 31) feuille = feuille[..31];
-        var ws = wb.Worksheets.Add(string.IsNullOrWhiteSpace(feuille) ? "Export" : feuille);
-
         for (int c = 0; c < colonnes.Count; c++)
-            ws.Cell(1, c + 1).Value = colonnes[c].Titre;
-
-        ws.Row(1).Style.Font.Bold = true;
-        ws.Row(1).Style.Fill.BackgroundColor = XLColor.FromHtml(Bleu);
-        ws.Row(1).Style.Font.FontColor = XLColor.White;
-
-        int r = 2;
-        foreach (var item in lignes)
         {
-            for (int c = 0; c < colonnes.Count; c++)
+            var brut = colonnes[c].Valeur(item) ?? "";
+
+            // Les colonnes de montants sont converties en nombres.
+            var nettoye = brut
+                .Replace(" ", "")
+                .Replace("\u00A0", "")
+                .Replace("\u202F", "")
+                .Replace(",", "");
+
+            if (colonnes[c].AlignerDroite &&
+                decimal.TryParse(
+                    nettoye,
+                    System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var val))
             {
-                var brut = colonnes[c].Valeur(item) ?? "";
-                // Les valeurs numériques sont écrites comme nombres (permet les calculs dans Excel).
-                var nettoye = brut.Replace(" ", "").Replace(" ", "").Replace(",", ".");
-                if (colonnes[c].AlignerDroite && decimal.TryParse(nettoye,
-                        System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out var val))
-                    ws.Cell(r, c + 1).Value = val;
-                else
-                    ws.Cell(r, c + 1).Value = brut;
+                ws.Cell(r, c + 1).Value = val;
+                ws.Cell(r, c + 1).Style.NumberFormat.Format = "#,##0.00";
             }
-            r++;
+            else
+            {
+                ws.Cell(r, c + 1).Value = brut;
+            }
         }
 
-        ws.Columns().AdjustToContents();
-        ws.SheetView.FreezeRows(1);
-        if (r > 2) ws.Range(1, 1, r - 1, colonnes.Count).SetAutoFilter();
-
-        using var stream = new MemoryStream();
-        wb.SaveAs(stream);
-        return stream.ToArray();
+        r++;
     }
+
+    ws.Columns().AdjustToContents();
+    ws.SheetView.FreezeRows(1);
+
+    if (r > 2)
+        ws.Range(1, 1, r - 1, colonnes.Count).SetAutoFilter();
+
+    using var stream = new MemoryStream();
+    wb.SaveAs(stream);
+
+    return stream.ToArray();
+}
+
 
     public const string MimeExcel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     public const string MimePdf = "application/pdf";

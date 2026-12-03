@@ -1,3 +1,4 @@
+
 @model ETAM.Application.DTOs.PrevisionCreateDto
 @{
     ViewData["Title"] = "Nouvelle prévision";
@@ -27,12 +28,11 @@
 
 <div class="etam-card p-4">
 <form asp-action="Create" method="post" id="formPrev">
-    @* « All » : les erreurs de ligne (désignation vide, quantité à zéro) sont des
-       erreurs de propriété. Avec « ModelOnly » elles n'avaient nulle part où
-       s'afficher, et la page se rechargeait muette. *@
     <div asp-validation-summary="All" class="text-danger small"></div>
+
     <div class="row g-3 mb-3">
-        <div class="col-md-4"><label class="form-label">Chantier</label>
+        <div class="col-md-4">
+            <label class="form-label">Chantier</label>
             <select asp-for="ChantierId" class="form-select" required>
                 <option value="">-- choisir --</option>
                 @foreach (var c in chantiers ?? Enumerable.Empty<ETAM.Domain.Entities.Chantier>())
@@ -42,31 +42,53 @@
                         @c.Nom (@c.Code)@(bloque ? " — bloqué : travaux à justifier" : "")
                     </option>
                 }
-            </select></div>
-        <div class="col-md-4"><label class="form-label">Date</label>
-            <input asp-for="DatePrevision" type="date" class="form-control" /></div>
-        <div class="col-md-4"><label class="form-label">Observation</label>
-            <input asp-for="Observation" class="form-control" /></div>
+            </select>
+        </div>
+
+        <div class="col-md-4">
+            <label class="form-label">Date</label>
+            <input asp-for="DatePrevision" type="date" class="form-control" />
+        </div>
+
+        <div class="col-md-4">
+            <label class="form-label">Observation</label>
+            <input asp-for="Observation" class="form-control" />
+        </div>
     </div>
+
     <h6 class="fw-bold">Lignes</h6>
-    <p class="small text-muted">Le prix d'un article du catalogue est verrouillé. Le poste du plan de projet se rattache tout seul dès que vous saisissez la désignation.</p>
+    <p class="small text-muted">
+        Le prix d'un article du catalogue est verrouillé. Le poste du plan de projet se rattache tout seul dès que vous saisissez la désignation.
+    </p>
+
     <table class="table table-sm align-middle" id="tblLignes">
-        <thead><tr>
-            <th>Désignation</th><th>Catégorie</th><th>Quantité</th>
-            <th>Prix unit. estimé</th><th class="d-none">Poste prévu</th>
-            <th class="d-none">Dette</th><th></th>
-        </tr></thead>
+        <thead>
+            <tr>
+                <th>Désignation</th>
+                <th>Catégorie</th>
+                <th>Quantité</th>
+                <th>Prix unit. estimé</th>
+                <th class="d-none">Poste prévu</th>
+                <th class="d-none">Dette</th>
+                <th></th>
+            </tr>
+        </thead>
         <tbody></tbody>
     </table>
-    <button type="button" class="btn btn-sm btn-light" id="btnAdd"><i class="fa-solid fa-plus me-1"></i> Ajouter une ligne</button>
+
+    <button type="button" class="btn btn-sm btn-light" id="btnAdd">
+        <i class="fa-solid fa-plus me-1"></i> Ajouter une ligne
+    </button>
+
     <div class="mt-4">
-        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i> Enregistrer (brouillon)</button>
+        <button type="submit" class="btn btn-primary">
+            <i class="fa-solid fa-check me-1"></i> Enregistrer (brouillon)
+        </button>
         <a asp-action="Index" class="btn btn-light">Annuler</a>
     </div>
 </form>
 </div>
 
-@* Gabarit serveur des options de dettes (évite tout problème d'échappement JS) *@
 <select id="detteTemplate" class="d-none">
     <option value="">—</option>
     @foreach (var d in dettes)
@@ -75,7 +97,6 @@
     }
 </select>
 
-@* Postes de la prévision globale, tous chantiers : le JS filtre selon le chantier choisi. *@
 <script id="postesGlobaux" type="application/json">
     @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
         (ViewBag.PostesGlobaux as IEnumerable<ETAM.Application.DTOs.PosteGlobalDto>
@@ -83,228 +104,349 @@
         .Select(p => new { p.Id, p.ChantierId, p.Rubrique, p.Designation, p.Enveloppe, p.Consomme, p.Reste })))
 </script>
 
-@* Catalogue : désignations avec prix/catégorie (data-* lus par le JS pour le pré-remplissage) *@
 <datalist id="listeDesignations">
     @foreach (var a in catalogue)
     {
-        <option value="@a.Designation" data-prix="@a.PrixUnitaire.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-cat="@a.Categorie"></option>
+        <option value="@a.Designation"
+                data-prix="@a.PrixUnitaire.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                data-cat="@a.Categorie"></option>
     }
 </datalist>
+
 <datalist id="listeCategories">
-    @foreach (var cat in categories) { <option value="@cat"></option> }
+    @foreach (var cat in categories)
+    {
+        <option value="@cat"></option>
+    }
 </datalist>
 
 @section Scripts {
 <partial name="_ValidationScriptsPartial" />
+
 <script>
-  const detteOptions = document.getElementById('detteTemplate').innerHTML;
-  let i = 0;
-  function row(){
-    const r = `<tr>
-      <td><input name="Lignes[${i}].Designation" list="listeDesignations" class="form-control form-control-sm js-des" required></td>
-      <td><input name="Lignes[${i}].Categorie" list="listeCategories" class="form-control form-control-sm js-cat" required></td>
-      <!-- Tout est imputé sur le budget Matériel du chantier : le choix a été
-           retiré pour qu'une prévision ne parte jamais sur le budget Comptes. -->
-      <input type="hidden" name="Lignes[${i}].TypeBudget" value="1">
-      <td><input name="Lignes[${i}].Quantite" type="number" step="0.001" class="form-control form-control-sm" value="1"></td>
-      <td><input name="Lignes[${i}].PrixUnitaireEstime" type="number" step="0.01" class="form-control form-control-sm js-prix" value="0"></td>
-      <td class="d-none">
-        <select name="Lignes[${i}].PrevisionGlobaleLigneId" class="form-select form-select-sm js-poste">
-          ${optionsPostes()}
-        </select>
-        <small class="js-reste text-muted"></small>
-      </td>
-      <td class="d-none"><select name="Lignes[${i}].DetteFournisseurId" class="form-select form-select-sm">${detteOptions}</select></td>
-      <td><button type="button" class="btn btn-sm btn-outline-danger js-del"><i class="fa-solid fa-trash"></i></button></td>
-    </tr>`;
-    document.querySelector('#tblLignes tbody').insertAdjacentHTML('beforeend', r);
-    renumeroter();
-  }
-  document.getElementById('btnAdd').addEventListener('click', row);
+    const detteOptions = document.getElementById('detteTemplate').innerHTML;
+    let i = 0;
 
-  // Les champs s'appellent Lignes[0], Lignes[1], Lignes[2]... et ASP.NET s'ARRÊTE
-  // au premier numéro manquant. Supprimer la ligne du milieu laissait Lignes[0] et
-  // Lignes[2] : le serveur ne recevait que Lignes[0], et tout ce qui suivait le trou
-  // disparaissait en silence. On renumérote après chaque ajout et chaque suppression.
-  function renumeroter(){
-    const lignes = document.querySelectorAll('#tblLignes tbody tr');
-    lignes.forEach((tr, n) => {
-      tr.querySelectorAll('[name^="Lignes["]').forEach(el => {
-        el.name = el.name.replace(/^Lignes\[\d+\]/, 'Lignes[' + n + ']');
-      });
+    // Convertit une saisie avec virgules de milliers en nombre.
+    function lireMontant(valeur) {
+        if (!valeur) return 0;
+
+        const propre = String(valeur)
+            .replace(/[\s\u00A0\u202F]/g, '')
+            .replace(/,/g, '');
+
+        const montant = Number(propre);
+        return Number.isFinite(montant) ? montant : 0;
+    }
+
+    // Affichage des montants avec séparateur de milliers.
+    const fmt = v => new Intl.NumberFormat('en-US', {
+        maximumFractionDigits: 0
+    }).format(Math.round(v || 0));
+
+    function formaterPrix(champ) {
+        const montant = lireMontant(champ.value);
+        if (champ.value.trim() !== '') {
+            champ.value = fmt(montant);
+        }
+    }
+
+    function row() {
+        const r = `<tr>
+            <td>
+                <input name="Lignes[${i}].Designation"
+                       list="listeDesignations"
+                       class="form-control form-control-sm js-des"
+                       required>
+            </td>
+
+            <td>
+                <input name="Lignes[${i}].Categorie"
+                       list="listeCategories"
+                       class="form-control form-control-sm js-cat"
+                       required>
+            </td>
+
+            <input type="hidden" name="Lignes[${i}].TypeBudget" value="1">
+
+            <td>
+                <input name="Lignes[${i}].Quantite"
+                       type="number"
+                       step="0.001"
+                       class="form-control form-control-sm"
+                       value="1">
+            </td>
+
+            <td>
+                <input name="Lignes[${i}].PrixUnitaireEstime"
+                       type="text"
+                       inputmode="numeric"
+                       autocomplete="off"
+                       class="form-control form-control-sm js-prix"
+                       value="0">
+            </td>
+
+            <td class="d-none">
+                <select name="Lignes[${i}].PrevisionGlobaleLigneId"
+                        class="form-select form-select-sm js-poste">
+                    ${optionsPostes()}
+                </select>
+                <small class="js-reste text-muted"></small>
+            </td>
+
+            <td class="d-none">
+                <select name="Lignes[${i}].DetteFournisseurId"
+                        class="form-select form-select-sm">
+                    ${detteOptions}
+                </select>
+            </td>
+
+            <td>
+                <button type="button" class="btn btn-sm btn-outline-danger js-del">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </td>
+        </tr>`;
+
+        document.querySelector('#tblLignes tbody')
+            .insertAdjacentHTML('beforeend', r);
+
+        renumeroter();
+    }
+
+    document.getElementById('btnAdd').addEventListener('click', row);
+
+    function renumeroter() {
+        const lignes = document.querySelectorAll('#tblLignes tbody tr');
+
+        lignes.forEach((tr, n) => {
+            tr.querySelectorAll('[name^="Lignes["]').forEach(el => {
+                el.name = el.name.replace(
+                    /^Lignes\[\d+\]/,
+                    'Lignes[' + n + ']'
+                );
+            });
+        });
+
+        i = lignes.length;
+    }
+
+    document.addEventListener('click', e => {
+        if (e.target.closest('.js-del')) {
+            e.target.closest('tr').remove();
+            renumeroter();
+        }
     });
-    i = lignes.length;
-  }
 
-  document.addEventListener('click', e=>{
-    if(e.target.closest('.js-del')){
-      e.target.closest('tr').remove();
-      renumeroter();
+    const tousPostes = JSON.parse(
+        document.getElementById('postesGlobaux').textContent.trim() || '[]'
+    );
+
+    const selChantier = document.querySelector('[name="ChantierId"]');
+
+    function postesDuChantier() {
+        const id = parseInt(selChantier?.value || '0', 10);
+        return tousPostes.filter(p => p.ChantierId === id);
     }
-  });
 
-  // ---- Postes de la prévision globale ----
-  const tousPostes = JSON.parse(document.getElementById('postesGlobaux').textContent.trim() || '[]');
-  const selChantier = document.querySelector('[name="ChantierId"]');
-  const fmt = v => new Intl.NumberFormat('fr-FR').format(Math.round(v || 0));
+    function optionsPostes() {
+        const liste = postesDuChantier();
 
-  function postesDuChantier(){
-    const id = parseInt(selChantier?.value || '0', 10);
-    return tousPostes.filter(p => p.ChantierId === id);
-  }
+        if (!liste.length)
+            return '<option value="">— choisir d\'abord un chantier —</option>';
 
-  // Options du menu déroulant, regroupées par rubrique.
-  function optionsPostes(){
-    const liste = postesDuChantier();
-    if(!liste.length) return '<option value="">— choisir d\'abord un chantier —</option>';
-    let html = '<option value="">— non rattaché —</option>';
-    let rubriqueCourante = null;
-    liste.forEach(p => {
-      if(p.Rubrique !== rubriqueCourante){
-        if(rubriqueCourante !== null) html += '</optgroup>';
-        html += `<optgroup label="${p.Rubrique}">`;
-        rubriqueCourante = p.Rubrique;
-      }
-      html += `<option value="${p.Id}" data-reste="${p.Reste}" data-env="${p.Enveloppe}">`
-            + `${p.Designation} — reste ${fmt(p.Reste)}</option>`;
+        let html = '<option value="">— non rattaché —</option>';
+        let rubriqueCourante = null;
+
+        liste.forEach(p => {
+            if (p.Rubrique !== rubriqueCourante) {
+                if (rubriqueCourante !== null) html += '</optgroup>';
+                html += `<optgroup label="${p.Rubrique}">`;
+                rubriqueCourante = p.Rubrique;
+            }
+
+            html += `<option value="${p.Id}"
+                             data-reste="${p.Reste}"
+                             data-env="${p.Enveloppe}">
+                        ${p.Designation} — reste ${fmt(p.Reste)}
+                     </option>`;
+        });
+
+        return html + '</optgroup>';
+    }
+
+    function rafraichirPostes() {
+        document.querySelectorAll('.js-poste').forEach(sel => {
+            const garde = sel.value;
+            sel.innerHTML = optionsPostes();
+
+            if ([...sel.options].some(o => o.value === garde))
+                sel.value = garde;
+
+            majReste(sel);
+        });
+    }
+
+    selChantier?.addEventListener('change', rafraichirPostes);
+
+    function majReste(sel) {
+        const tr = sel.closest('tr');
+        const info = tr.querySelector('.js-reste');
+        const opt = sel.options[sel.selectedIndex];
+
+        if (!opt || !opt.value) {
+            info.textContent = '';
+            info.className = 'js-reste text-muted';
+            return;
+        }
+
+        const reste = lireMontant(opt.getAttribute('data-reste'));
+        const q = parseFloat(tr.querySelector('[name$=".Quantite"]').value) || 0;
+        const p = lireMontant(tr.querySelector('.js-prix').value);
+        const montant = q * p;
+
+        if (montant > reste) {
+            info.textContent = `Dépasse l'enveloppe de ${fmt(montant - reste)} Ar`;
+            info.className = 'js-reste text-danger fw-semibold';
+        } else {
+            info.textContent = `Reste après cette ligne : ${fmt(reste - montant)} Ar`;
+            info.className = 'js-reste text-success';
+        }
+    }
+
+    document.addEventListener('change', e => {
+        if (e.target.classList.contains('js-poste'))
+            majReste(e.target);
     });
-    return html + '</optgroup>';
-  }
 
-  // Reconstruit les listes quand on change de chantier (les postes en dépendent).
-  function rafraichirPostes(){
-    document.querySelectorAll('.js-poste').forEach(sel => {
-      const garde = sel.value;
-      sel.innerHTML = optionsPostes();
-      if([...sel.options].some(o => o.value === garde)) sel.value = garde;
-      majReste(sel);
+    document.addEventListener('input', e => {
+        const tr = e.target.closest('tr');
+        if (!tr) return;
+
+        const sel = tr.querySelector('.js-poste');
+
+        if (sel && (
+            e.target.classList.contains('js-prix') ||
+            e.target.name?.endsWith('.Quantite')
+        )) {
+            majReste(sel);
+        }
     });
-  }
-  selChantier?.addEventListener('change', rafraichirPostes);
 
-  // Affiche l'enveloppe restante et alerte si la ligne la dépasse.
-  function majReste(sel){
-    const tr = sel.closest('tr');
-    const info = tr.querySelector('.js-reste');
-    const opt = sel.options[sel.selectedIndex];
-    if(!opt || !opt.value){ info.textContent = ''; info.className = 'js-reste text-muted'; return; }
+    // Formatage du prix lorsque l'utilisateur quitte le champ.
+    document.addEventListener('focusout', e => {
+        if (e.target.classList.contains('js-prix')) {
+            formaterPrix(e.target);
+            const sel = e.target.closest('tr')?.querySelector('.js-poste');
+            if (sel) majReste(sel);
+        }
+    });
 
-    const reste = parseFloat(opt.getAttribute('data-reste')) || 0;
-    const q = parseFloat(tr.querySelector('[name$=".Quantite"]').value) || 0;
-    const p = parseFloat(tr.querySelector('.js-prix').value) || 0;
-    const montant = q * p;
+    const normaliser = t => (t || '').toString().toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
 
-    if(montant > reste){
-      info.textContent = `Dépasse l'enveloppe de ${fmt(montant - reste)} Ar`;
-      info.className = 'js-reste text-danger fw-semibold';
-    } else {
-      info.textContent = `Reste après cette ligne : ${fmt(reste - montant)} Ar`;
-      info.className = 'js-reste text-success';
-    }
-  }
+    function chercherPoste(designation, categorie) {
+        const liste = postesDuChantier();
+        if (!liste.length) return null;
 
-  document.addEventListener('change', e => { if(e.target.classList.contains('js-poste')) majReste(e.target); });
-  document.addEventListener('input', e => {
-    const tr = e.target.closest('tr');
-    if(!tr) return;
-    const sel = tr.querySelector('.js-poste');
-    if(sel && (e.target.classList.contains('js-prix') || e.target.name?.endsWith('.Quantite'))) majReste(sel);
-  });
+        const d = normaliser(designation);
 
-  // ---- Rattachement automatique au poste du plan de projet --------------------
-  // L'utilisateur ne devrait pas avoir à choisir l'enveloppe : si le plan du projet
-  // contient déjà « Ciment », une ligne « Ciment » doit s'y rattacher toute seule.
-  // Il garde la main : dès qu'il choisit lui-même dans la liste, on ne touche plus.
+        if (d) {
+            let trouve = liste.find(p => normaliser(p.Designation) === d);
+            if (trouve) return trouve;
 
-  // Compare sans tenir compte des accents, des majuscules ni de la ponctuation,
-  // pour que « Fer à béton Ø10 » et « fer a beton 10 » se retrouvent.
-  const normaliser = t => (t || '').toString().toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, ' ').trim();
+            trouve = liste.find(p => {
+                const pd = normaliser(p.Designation);
+                return pd && (pd.includes(d) || d.includes(pd));
+            });
 
-  function chercherPoste(designation, categorie){
-    const liste = postesDuChantier();
-    if(!liste.length) return null;
+            if (trouve) return trouve;
+        }
 
-    const d = normaliser(designation);
-    if(d){
-      // 1. Même désignation exactement.
-      let trouve = liste.find(p => normaliser(p.Designation) === d);
-      if(trouve) return trouve;
+        const c = normaliser(categorie);
+        if (c)
+            return liste.find(p => normaliser(p.Rubrique) === c) || null;
 
-      // 2. L'un contient l'autre : « Ciment » trouve « Ciment CEM II 42,5 ».
-      trouve = liste.find(p => {
-        const pd = normaliser(p.Designation);
-        return pd && (pd.includes(d) || d.includes(pd));
-      });
-      if(trouve) return trouve;
+        return null;
     }
 
-    // 3. À défaut, la rubrique qui porte le nom de la catégorie.
-    const c = normaliser(categorie);
-    if(c) return liste.find(p => normaliser(p.Rubrique) === c) || null;
+    function rattacherAutomatiquement(tr) {
+        const sel = tr.querySelector('.js-poste');
 
-    return null;
-  }
+        if (!sel || sel.dataset.choixManuel === '1') return;
 
-  function rattacherAutomatiquement(tr){
-    const sel = tr.querySelector('.js-poste');
-    if(!sel || sel.dataset.choixManuel === '1') return;
+        const poste = chercherPoste(
+            tr.querySelector('.js-des')?.value,
+            tr.querySelector('.js-cat')?.value
+        );
 
-    const poste = chercherPoste(
-      tr.querySelector('.js-des')?.value,
-      tr.querySelector('.js-cat')?.value);
-
-    if(poste && [...sel.options].some(o => o.value === String(poste.Id))){
-      sel.value = String(poste.Id);
-      sel.classList.add('border-success');
-      sel.title = 'Rattaché automatiquement au plan du projet — modifiable';
-      majReste(sel);
+        if (poste && [...sel.options].some(o => o.value === String(poste.Id))) {
+            sel.value = String(poste.Id);
+            sel.classList.add('border-success');
+            sel.title = 'Rattaché automatiquement au plan du projet — modifiable';
+            majReste(sel);
+        }
     }
-  }
 
-  // Dès que l'utilisateur touche lui-même à la liste, on cesse de la remplir pour lui.
-  document.addEventListener('change', e => {
-    if(e.target.classList.contains('js-poste')){
-      e.target.dataset.choixManuel = '1';
-      e.target.classList.remove('border-success');
-      e.target.title = '';
+    document.addEventListener('change', e => {
+        if (e.target.classList.contains('js-poste')) {
+            e.target.dataset.choixManuel = '1';
+            e.target.classList.remove('border-success');
+            e.target.title = '';
+        }
+    });
+
+    function preremplir(target) {
+        if (!target.classList.contains('js-des') &&
+            !target.classList.contains('js-cat')) return;
+
+        const tr = target.closest('tr');
+        if (!tr) return;
+
+        const inPrix = tr.querySelector('.js-prix');
+        const champDes = tr.querySelector('.js-des');
+
+        const opt = [...document.querySelectorAll('#listeDesignations option')]
+            .find(o => o.value === champDes?.value);
+
+        if (!opt) {
+            inPrix.readOnly = false;
+            inPrix.classList.remove('bg-light');
+            inPrix.title = '';
+            rattacherAutomatiquement(tr);
+            return;
+        }
+
+        const prix = opt.getAttribute('data-prix');
+        const cat = opt.getAttribute('data-cat');
+
+        if (cat)
+            tr.querySelector('.js-cat').value = cat;
+
+        if (prix) {
+            inPrix.value = fmt(Number(prix));
+            inPrix.readOnly = true;
+            inPrix.classList.add('bg-light');
+            inPrix.title = 'Prix du catalogue — non modifiable';
+        }
+
+        rattacherAutomatiquement(tr);
     }
-  });
 
-  // Pré-remplissage depuis le catalogue. IMPORTANT : un article du catalogue impose son prix,
-  // le champ devient alors non modifiable (prix de référence verrouillé).
-  function preremplir(target){
-    if(!target.classList.contains('js-des') && !target.classList.contains('js-cat')) return;
-    const tr = target.closest('tr');
-    if(!tr) return;
-    const inPrix = tr.querySelector('.js-prix');
-    const champDes = tr.querySelector('.js-des');
-    const opt = document.querySelector(
-      '#listeDesignations option[value="'+ (champDes?.value || '').replace(/"/g,'\\"') +'"]');
+    document.addEventListener('input', e => preremplir(e.target));
+    document.addEventListener('change', e => preremplir(e.target));
+    document.addEventListener('blur', e => preremplir(e.target), true);
 
-    if(!opt){
-      // Désignation hors catalogue : prix libre.
-      inPrix.readOnly = false;
-      inPrix.classList.remove('bg-light');
-      inPrix.title = '';
-      rattacherAutomatiquement(tr);
-      return;
-    }
-    const prix = opt.getAttribute('data-prix'), cat = opt.getAttribute('data-cat');
-    if(cat) tr.querySelector('.js-cat').value = cat;
-    if(prix){
-      inPrix.value = prix;
-      inPrix.readOnly = true;                 // verrouillé : prix du catalogue
-      inPrix.classList.add('bg-light');
-      inPrix.title = 'Prix du catalogue — non modifiable';
-    }
-    rattacherAutomatiquement(tr);
-  }
-  document.addEventListener('input', e => preremplir(e.target));
-  document.addEventListener('change', e => preremplir(e.target));
-  document.addEventListener('blur', e => preremplir(e.target), true);
+    // Avant envoi : retirer les virgules pour transmettre un nombre brut.
+    document.getElementById('formPrev').addEventListener('submit', () => {
+        document.querySelectorAll('.js-prix').forEach(champ => {
+            champ.value = String(lireMontant(champ.value));
+        });
+    });
 
-  row();
+    row();
 </script>
 }

@@ -20,6 +20,7 @@ public class RapportsController : Controller
     // Export PDF de l'état des chantiers (QuestPDF).
     public async Task<IActionResult> ChantiersPdf(CancellationToken ct)
     {
+        
         var chantiers = (await _uow.Chantiers.ListAllAsync(ct)).OrderBy(c => c.Nom).ToList();
         var total = chantiers.Sum(c => c.BudgetMateriel);
         var conso = chantiers.Sum(c => c.Consommation);
@@ -76,8 +77,16 @@ public class RapportsController : Controller
 
     // Export Excel de l'état des chantiers (démonstration ClosedXML).
     public async Task<IActionResult> ChantiersExcel(CancellationToken ct)
+{
+    var chantiers = (await _uow.Chantiers.ListAllAsync(ct))
+        .OrderBy(c => c.Nom)
+        .ToList();
+
+    foreach (var c in chantiers)
     {
-        var chantiers = (await _uow.Chantiers.ListAllAsync(ct)).OrderBy(c => c.Nom).ToList();
+        Console.WriteLine(
+            $"CHANTIER : {c.Nom} | BUDGET : {c.BudgetMateriel} | CONSOMMATION : {c.Consommation}");
+    }
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Chantiers");
@@ -106,8 +115,13 @@ public class RapportsController : Controller
             ws.Cell(r, 8).Value = c.PourcentageAvancement;
             r++;
         }
+        if (r > 2)
+        {
+            ws.Range(2, 5, r - 1, 7)
+            .Style.NumberFormat.Format = "#,##0";
+        }
         ws.Columns().AdjustToContents();
-
+        
         using var stream = new MemoryStream();
         wb.SaveAs(stream);
         return File(stream.ToArray(),
