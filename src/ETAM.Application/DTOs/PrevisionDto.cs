@@ -48,15 +48,19 @@ public class PrevisionCreateDto
 // relire plus tard. Les montants, eux, sont contrôlés dans le contrôleur — APRÈS
 // que le prix du catalogue a été appliqué, sinon une ligne qui attend son prix
 // du catalogue serait refusée avant même de l'avoir reçu.
-public class PrevisionLigneCreateDto
+public class PrevisionLigneCreateDto : ILigneSaisie
 {
     [Required(ErrorMessage = "Chaque ligne doit avoir une désignation.")]
     [StringLength(150)]
     public string Designation { get; set; } = null!;
 
-    [Required(ErrorMessage = "Chaque ligne doit avoir une catégorie.")]
+    /// <summary>Rubrique de la ligne (Approvisionnement, Matériel et engin...), comme dans le plan du projet.</summary>
+    [Required(ErrorMessage = "Chaque ligne doit avoir une rubrique.")]
     [StringLength(80)]
     public string Categorie { get; set; } = null!;
+
+    [StringLength(20, ErrorMessage = "L'unité ne doit pas dépasser 20 caractères.")]
+    public string? Unite { get; set; }
 
     public TypeBudget TypeBudget { get; set; }
     public long? MateriauId { get; set; }
@@ -82,7 +86,27 @@ public class PosteGlobalDto
     public long ChantierId { get; set; }
     public string Rubrique { get; set; } = null!;
     public string Designation { get; set; } = null!;
+    public string? Unite { get; set; }
+    public decimal PrixUnitaire { get; set; }
+    public decimal QuantitePrevue { get; set; }
+    public decimal QuantitePrise { get; set; }
+
+    /// <summary>Quantité déjà demandée mais pas encore validée (demandes, prévisions en cours).</summary>
+    public decimal QuantiteEnCours { get; set; }
     public decimal Enveloppe { get; set; }
     public decimal Consomme { get; set; }
     public decimal Reste => Enveloppe - Consomme;
+}
+
+/// <summary>
+/// Rubrique du plan d'un chantier proposée à la saisie : prévu, déjà pris
+/// (postes et lignes hors plan confondus) et reste.
+/// </summary>
+public class RubriqueResteDto
+{
+    public long ChantierId { get; set; }
+    public string Rubrique { get; set; } = null!;
+    public decimal Prevu { get; set; }
+    public decimal Consomme { get; set; }
+    public decimal Reste => Prevu - Consomme;
 }

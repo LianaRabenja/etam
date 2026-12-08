@@ -128,14 +128,17 @@ public class RapportsPrevisionController : Controller
             new("Réceptionné par", p => p.RapportValideParId ?? "")
         };
 
+        var ligneTotal = ExportService.Total(cols, "Montant (Ar)",
+            data.Sum(p => p.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime)), $"TOTAL ({data.Count} prévisions)");
+
         if (format == "excel")
-            return File(ExportService.Excel("Rapports prevision", data, cols),
+            return File(ExportService.Excel("Rapports prevision", data, cols, ligneTotal),
                 ExportService.MimeExcel, ExportService.NomFichier("RapportsPrevision", "xlsx"));
 
         var nonJustifies = data.Count(p => string.IsNullOrWhiteSpace(p.RapportRealisation));
         return File(ExportService.Pdf("Rapports de prévision",
                 "Justification des dépenses par prévision", data, cols,
-                $"{data.Count} prévision(s) · {nonJustifies} sans compte rendu", paysage: true),
+                $"{data.Count} prévision(s) · {nonJustifies} sans compte rendu", paysage: true, total: ligneTotal),
             ExportService.MimePdf, ExportService.NomFichier("RapportsPrevision", "pdf"));
     }
 }

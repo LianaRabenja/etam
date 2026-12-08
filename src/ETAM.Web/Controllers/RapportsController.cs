@@ -18,6 +18,8 @@ public class RapportsController : Controller
     public IActionResult Index() => View();
 
     // Export PDF de l'état des chantiers (QuestPDF).
+    // Budgets et consommations des chantiers : réservés à l'Administrateur.
+    [Authorize(Roles = "Administrateur")]
     public async Task<IActionResult> ChantiersPdf(CancellationToken ct)
     {
         
@@ -76,6 +78,7 @@ public class RapportsController : Controller
     }
 
     // Export Excel de l'état des chantiers (démonstration ClosedXML).
+    [Authorize(Roles = "Administrateur")]
     public async Task<IActionResult> ChantiersExcel(CancellationToken ct)
 {
     var chantiers = (await _uow.Chantiers.ListAllAsync(ct))

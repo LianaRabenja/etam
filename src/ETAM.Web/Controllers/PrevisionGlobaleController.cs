@@ -1,4 +1,5 @@
 using ETAM.Application.DTOs;
+using ETAM.Domain.Common;
 using ETAM.Domain.Entities;
 using ETAM.Domain.Enums;
 using ETAM.Domain.Interfaces;
@@ -23,13 +24,9 @@ public class PrevisionGlobaleController : Controller
         ViewBag.Chantiers = await _uow.Chantiers.Query().AsNoTracking()
             .OrderBy(c => c.Nom).ToListAsync(ct);
 
-        // Rubriques déjà utilisées (pour l'autocomplétion) + quelques valeurs par défaut.
-        var predefinies = new[] { "Approvisionnement", "Main d'œuvre", "Matériel", "Transport",
-            "Carburant", "Location", "Sous-traitance", "Divers" };
-        var existantes = await _uow.PrevisionsGlobalesLignes.Query().AsNoTracking()
-            .Select(l => l.Rubrique).ToListAsync(ct);
-        ViewBag.Rubriques = existantes.Concat(predefinies)
-            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x).ToList();
+        // Liste fixe, la même que pour la prévision réelle : c'est ce qui permet de
+        // suivre le reste rubrique par rubrique.
+        ViewBag.Rubriques = RubriquesPrevision.Toutes.ToList();
     }
 
 
@@ -79,28 +76,35 @@ public class PrevisionGlobaleController : Controller
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (prev is null) return NotFound();
 
-        var lignes = prev.Lignes.OrderBy(l => l.Rubrique).ThenBy(l => l.Designation).ToList();
+        // Même présentation que la fiche : un bloc par rubrique avec son sous-total.
+        var lignes = prev.Lignes.OrderBy(l => l.Id).ToList();
         var cols = new List<ColonneExport<PrevisionGlobaleLigne>>
         {
-            new("Rubrique",    l => l.Rubrique),
-            new("Désignation", l => l.Designation),
-            new("Unité",       l => l.Unite ?? ""),
-            new("Quantité",    l => l.Quantite.ToString("N0"), true),
-            new("Prix unit.",  l => l.PrixUnitaire.ToString("N0"), true),
-            new("Total (Ar)",  l => (l.Quantite * l.PrixUnitaire).ToString("N0"), true)
+            new("Désignation",   l => l.Designation),
+            new("Unité",         l => l.Unite ?? ""),
+            new("Quantité",      l => l.Quantite.ToString("#,0.###"), true),
+            new("Prix unitaire", l => l.PrixUnitaire.ToString("N0"), true),
+            new("Total",         l => (l.Quantite * l.PrixUnitaire).ToString("N0"), true)
         };
+
+        var budget = prev.Chantier?.BudgetProjet ?? 0m;
+        var titre = $"Prévision globale {prev.Reference}";
+        var sousTitre = $"{prev.Chantier?.Nom} · {prev.DateCreation:dd/MM/yyyy} · Statut : {prev.Statut}";
+        // Le budget du projet n'apparaît que dans l'export de l'Administrateur.
+        var pied = budget > 0 && User.IsInRole("Administrateur")
+            ? $"Budget projet (marché − bénéfice) : {budget:N0} Ar · Écart : {budget - prev.Total:N0} Ar"
+            : null;
 
         var nom = $"PrevisionGlobale_{prev.Reference}".Replace(' ', '_');
         if (format == "excel")
-            return File(ExportService.Excel("Prevision globale", lignes, cols),
+            return File(ExportService.ExcelParRubrique("Plan du projet", titre, sousTitre, lignes,
+                    l => l.Rubrique, l => l.Quantite * l.PrixUnitaire, cols, "Total général du projet",
+                    piedDePage: pied),
                 ExportService.MimeExcel, ExportService.NomFichier(nom, "xlsx"));
 
-        var budget = prev.Chantier?.BudgetProjet ?? 0m;
-        var sousTitre = $"{prev.Chantier?.Nom} · {prev.DateCreation:dd/MM/yyyy} · Statut : {prev.Statut}";
-        var pied = $"Total prévu : {prev.Total:N0} Ar" +
-                   (budget > 0 ? $" · Budget projet : {budget:N0} Ar · Écart : {budget - prev.Total:N0} Ar" : "");
-
-        return File(ExportService.Pdf("Prévision globale du projet", sousTitre, lignes, cols, pied, paysage: true),
+        return File(ExportService.PdfParRubrique(titre, sousTitre, lignes,
+                l => l.Rubrique, l => l.Quantite * l.PrixUnitaire, cols, "Total général du projet",
+                piedDePage: pied),
             ExportService.MimePdf, ExportService.NomFichier(nom, "pdf"));
     }
 
@@ -152,6 +156,29 @@ public class PrevisionGlobaleController : Controller
         return RedirectToAction(nameof(Details), new { id = prev.Id });
     }
 
+    /// <summary>
+    /// Qui peut modifier ce plan. Brouillon ou refusé : la direction et la finance.
+    /// Validé ou activé : l'Administrateur seul, car les prévisions réelles s'y imputent
+    /// déjà. Chaque changement est tracé ligne par ligne dans le journal d'audit.
+    /// </summary>
+    private bool PeutModifier(PrevisionGlobale prev) =>
+        prev.EstModifiable
+        || (User.IsInRole("Administrateur")
+            && (prev.Statut == StatutPrevisionGlobale.ValideeAdministrateur
+                || prev.Statut == StatutPrevisionGlobale.MiseEnBanque));
+
+    private static bool EstValide(PrevisionGlobale prev) =>
+        prev.Statut == StatutPrevisionGlobale.ValideeAdministrateur
+        || prev.Statut == StatutPrevisionGlobale.MiseEnBanque;
+
+    /// <summary>Ce que les prévisions ont déjà pris sur chaque ligne du plan.</summary>
+    private async Task ChargerPrisAsync(long id, CancellationToken ct)
+    {
+        var suivi = await SuiviPlanProjet.ChargerPlanAsync(_uow, id, ct);
+        ViewBag.PrisParLigne = suivi?.Rubriques.SelectMany(r => r.Postes).ToDictionary(p => p.Id)
+                               ?? new Dictionary<long, ETAM.Domain.Suivi.PosteSuivi>();
+    }
+
     [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpGet]
     public async Task<IActionResult> Edit(long id, CancellationToken ct)
@@ -159,28 +186,44 @@ public class PrevisionGlobaleController : Controller
         var prev = await _uow.PrevisionsGlobales.Query().AsNoTracking()
             .Include(p => p.Lignes).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (prev is null) return NotFound();
-        if (!prev.EstModifiable)
+        if (!PeutModifier(prev))
         {
-            TempData["Error"] = "Cette prévision n'est plus modifiable.";
+            TempData["Error"] = EstValide(prev)
+                ? "Ce plan est validé : seul l'Administrateur peut le modifier."
+                : "Ce plan est en cours de validation : refusez-le pour le modifier.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
         await ChargerChantiersAsync(ct);
+        await ChargerPrisAsync(id, ct);
         ViewBag.PrevId = id;
+        ViewBag.PlanValide = EstValide(prev);
         var dto = new PrevisionGlobaleCreateDto
         {
             ChantierId = prev.ChantierId,
             DateCreation = prev.DateCreation,
             Observation = prev.Observation,
-            Lignes = prev.Lignes.Select(l => new PrevisionGlobaleLigneCreateDto
-            {
-                Rubrique = l.Rubrique, Designation = l.Designation, Unite = l.Unite,
-                Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation
-            }).ToList()
+            Lignes = prev.Lignes
+                .OrderBy(l => RubriquesPrevision.Ordre(l.Rubrique)).ThenBy(l => l.Id)
+                .Select(l => new PrevisionGlobaleLigneCreateDto
+                {
+                    Id = l.Id,
+                    Rubrique = l.Rubrique, Designation = l.Designation, Unite = l.Unite,
+                    Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation
+                }).ToList()
         };
         return View("Create", dto);
     }
 
+    /// <summary>
+    /// Enregistre les modifications ligne par ligne : une ligne gardée est mise à jour
+    /// (même identifiant), une nouvelle est ajoutée, une retirée est supprimée — sauf
+    /// si des prévisions l'ont déjà utilisée.
+    ///
+    /// L'ancienne méthode supprimait toutes les lignes pour les recréer : sur un plan
+    /// validé, les prévisions réelles auraient perdu leur article et le suivi du reste
+    /// serait reparti de zéro.
+    /// </summary>
     [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -189,18 +232,46 @@ public class PrevisionGlobaleController : Controller
         var prev = await _uow.PrevisionsGlobales.Query()
             .Include(p => p.Lignes).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (prev is null) return NotFound();
-        if (!prev.EstModifiable)
+        if (!PeutModifier(prev))
         {
-            TempData["Error"] = "Cette prévision n'est plus modifiable.";
+            TempData["Error"] = "Ce plan n'est plus modifiable.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        if (dto.Lignes is null || dto.Lignes.Count == 0)
+        var valide = EstValide(prev);
+        // Le chantier d'un plan validé ne change pas : les prévisions y sont rattachées.
+        if (valide) dto.ChantierId = prev.ChantierId;
+
+        dto.Lignes ??= new();
+        if (dto.Lignes.Count == 0)
             ModelState.AddModelError(string.Empty, "Ajoutez au moins une ligne.");
+
+        // Lignes retirées du formulaire : interdites si elles ont déjà servi.
+        var gardees = dto.Lignes.Where(l => l.Id is > 0).Select(l => l.Id!.Value).ToHashSet();
+        var retirees = prev.Lignes.Where(l => !gardees.Contains(l.Id)).ToList();
+        if (retirees.Count > 0)
+        {
+            var ids = retirees.Select(l => l.Id).ToList();
+            var utilisees = await _uow.PrevisionLignes.Query().AsNoTracking()
+                .Where(pl => pl.PrevisionGlobaleLigneId != null && ids.Contains(pl.PrevisionGlobaleLigneId.Value))
+                .Select(pl => pl.PrevisionGlobaleLigneId!.Value)
+                .Concat(_uow.ApprovisionnementLignes.Query().AsNoTracking()
+                    .Where(al => al.PrevisionGlobaleLigneId != null && ids.Contains(al.PrevisionGlobaleLigneId.Value))
+                    .Select(al => al.PrevisionGlobaleLigneId!.Value))
+                .Distinct().ToListAsync(ct);
+
+            foreach (var l in retirees.Where(l => utilisees.Contains(l.Id)))
+                ModelState.AddModelError(string.Empty,
+                    $"« {l.Designation} » a déjà servi à des prévisions ou des demandes : elle ne peut pas être supprimée. "
+                    + "Modifiez sa quantité ou son prix à la place.");
+        }
+
         if (!ModelState.IsValid)
         {
             await ChargerChantiersAsync(ct);
+            await ChargerPrisAsync(id, ct);
             ViewBag.PrevId = id;
+            ViewBag.PlanValide = valide;
             return View("Create", dto);
         }
 
@@ -208,17 +279,43 @@ public class PrevisionGlobaleController : Controller
         prev.DateCreation = dto.DateCreation;
         prev.Observation = dto.Observation;
 
-        foreach (var ancienne in prev.Lignes.ToList())
-            _uow.PrevisionsGlobalesLignes.Remove(ancienne);
-        prev.Lignes = dto.Lignes.Select(l => new PrevisionGlobaleLigne
-        {
-            Rubrique = l.Rubrique, Designation = l.Designation, Unite = l.Unite,
-            Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation
-        }).ToList();
+        foreach (var l in retirees)
+            _uow.PrevisionsGlobalesLignes.Remove(l);
 
-        _uow.PrevisionsGlobales.Update(prev);
+        foreach (var d in dto.Lignes)
+        {
+            var existante = d.Id is > 0 ? prev.Lignes.FirstOrDefault(l => l.Id == d.Id) : null;
+            if (existante is null)
+            {
+                prev.Lignes.Add(new PrevisionGlobaleLigne
+                {
+                    Rubrique = d.Rubrique, Designation = d.Designation, Unite = d.Unite,
+                    Quantite = d.Quantite, PrixUnitaire = d.PrixUnitaire, Observation = d.Observation
+                });
+                continue;
+            }
+
+            existante.Rubrique = d.Rubrique;
+            existante.Designation = d.Designation;
+            existante.Unite = d.Unite;
+            existante.Quantite = d.Quantite;
+            existante.PrixUnitaire = d.PrixUnitaire;
+            existante.Observation = d.Observation;
+        }
+
         await _uow.SaveChangesAsync(ct);
-        TempData["Success"] = "Prévision globale modifiée.";
+
+        // Prévenir si une ligne est maintenant sous ce qui a déjà été pris.
+        var suivi = await SuiviPlanProjet.ChargerPlanAsync(_uow, id, ct);
+        var negatifs = suivi?.Rubriques.SelectMany(r => r.Postes)
+            .Where(p => p.QuantiteConsommee > p.QuantitePrevue).ToList() ?? new();
+        TempData["Success"] = valide
+            ? "Plan du projet modifié. Le changement est enregistré dans le journal d'audit."
+            : "Prévision globale modifiée.";
+        if (negatifs.Count > 0)
+            TempData["Error"] = "Attention : " + string.Join(", ", negatifs.Select(p =>
+                $"« {p.Designation} » est maintenant sous ce qui a déjà été pris "
+                + $"({p.QuantiteConsommee:#,0.###} {p.Unite} pris pour {p.QuantitePrevue:#,0.###} {p.Unite} prévus)"));
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -295,6 +392,19 @@ public class PrevisionGlobaleController : Controller
     {
         var prev = await _uow.PrevisionsGlobales.GetByIdAsync(id, ct);
         if (prev is null) return NotFound();
+
+        // Même règle qu'à l'écran : le Correspondant ne refuse plus un plan qu'il a validé,
+        // et personne ne refuse un plan déjà validé par l'Administrateur.
+        var autorise = prev.Statut == StatutPrevisionGlobale.Soumise
+                       || (prev.Statut == StatutPrevisionGlobale.ValideeResponsableFinancier && User.IsInRole("Administrateur"));
+        if (!autorise)
+        {
+            TempData["Error"] = prev.Statut == StatutPrevisionGlobale.ValideeResponsableFinancier
+                ? "Ce plan attend la décision de l'Administrateur : vous ne pouvez plus le refuser."
+                : "Ce plan ne peut plus être refusé à ce stade.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         prev.Statut = StatutPrevisionGlobale.Refusee;
         prev.MotifRefus = motif;
         _uow.PrevisionsGlobales.Update(prev);

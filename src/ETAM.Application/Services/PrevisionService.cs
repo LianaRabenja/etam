@@ -1,6 +1,7 @@
 using ETAM.Application.Common.Models;
 using ETAM.Application.DTOs;
 using ETAM.Application.Interfaces;
+using ETAM.Domain.Common;
 using ETAM.Domain.Entities;
 using ETAM.Domain.Enums;
 using ETAM.Domain.Interfaces;
@@ -54,6 +55,7 @@ public class PrevisionService : IPrevisionService
             {
                 Designation = l.Designation,
                 Categorie = l.Categorie,
+                Unite = string.IsNullOrWhiteSpace(l.Unite) ? null : l.Unite.Trim(),
                 TypeBudget = l.TypeBudget,
                 MateriauId = l.MateriauId,
                 DetteFournisseurId = l.DetteFournisseurId,
@@ -153,7 +155,10 @@ public class PrevisionService : IPrevisionService
     {
         var p = await ChargerAsync(id, ct);
         if (p is null) return Result.Failure("Prévision introuvable.");
-        if (p.Statut is StatutPrevision.Executee or StatutPrevision.Refusee)
+        // On ne refuse qu'avant l'exécution : après, l'argent est sorti de la banque
+        // (y compris quand le compte rendu est soumis ou la journée clôturée).
+        if (p.Statut is not (StatutPrevision.Brouillon or StatutPrevision.Soumise
+                             or StatutPrevision.ValideeResponsableFinancier or StatutPrevision.ValideeAdministrateur))
             return Result.Failure("Cette prévision ne peut plus être refusée.");
 
         p.Statut = StatutPrevision.Refusee;
@@ -302,6 +307,11 @@ public class PrevisionService : IPrevisionService
             enveloppe.MontantConsomme += total;
             _uow.PrevisionsMensuelles.Update(enveloppe);
 
+            // --- LE STOCK SE REMPLIT ICI ---
+            // Les matériaux commandés dans la prévision, et qui existent dans le stock
+            // du chantier, entrent en stock au moment où l'argent sort pour les payer.
+            var entrees = await EntrerEnStockAsync(p, ct);
+
             p.PrevisionMensuelleId = enveloppe.Id;
             p.ReportVeille = report;
             p.MontantDecaisse = 0m;
@@ -318,7 +328,8 @@ public class PrevisionService : IPrevisionService
             await EvaluerPlanSemaineAsync(p, chantier.Nom, ct);
 
             await _audit.LogAsync(TypeActionAudit.Execution, nameof(PrevisionJournaliere), id.ToString(),
-                nouvelleValeur: $"Enveloppe ouverte : {total:N0} Ar + report {report:N0} Ar", ct: ct);
+                nouvelleValeur: $"Enveloppe ouverte : {total:N0} Ar + report {report:N0} Ar"
+                                + (entrees > 0 ? $" — {entrees} entrée(s) en stock" : ""), ct: ct);
 
             _logger.LogInformation(
                 "Prévision réelle {Ref} exécutée sur {Chantier} : {Total} Ar sortis de la banque, " +
@@ -521,6 +532,73 @@ public class PrevisionService : IPrevisionService
             $"{periode} : {sortiSemaine:N0} Ar dépensés sur {prevuSemaine:N0} Ar prévus. "
             + $"Il reste {prevuSemaine - sortiSemaine:N0} Ar avant d'atteindre la prévision.",
             p.ChantierId, ct);
+    }
+
+    /// <summary>Début du motif des mouvements de stock créés à l'exécution d'une prévision.</summary>
+    public static string MotifEntreeStock(string reference) => $"{reference} — entrée commande";
+
+    /// <summary>
+    /// Fait entrer en stock les matériaux commandés par la prévision.
+    ///
+    /// Une ligne entre en stock si elle désigne un matériau qui EXISTE déjà dans le
+    /// stock du même chantier : par le lien direct (MateriauId) ou, à défaut, par la
+    /// même désignation (sans tenir compte des majuscules, accents et espaces).
+    /// Une ligne qui ne correspond à aucun matériau (main d'œuvre, location...) n'a
+    /// rien à faire dans le stock et est ignorée.
+    ///
+    /// Si la ligne et la fiche de stock ont chacune une unité et qu'elles diffèrent
+    /// (« t » contre « sac »), on n'entre rien : ajouter 3 tonnes à un stock compté en
+    /// sacs fausserait la fiche. La ligne reste à saisir à la main par le magasinier.
+    ///
+    /// Ne sauvegarde pas : appelée dans la transaction de l'exécution.
+    /// </summary>
+    /// <returns>Nombre de mouvements d'entrée créés.</returns>
+    private async Task<int> EntrerEnStockAsync(PrevisionJournaliere p, CancellationToken ct)
+    {
+        var lignes = p.Lignes.Where(l => !l.IsDeleted && l.Quantite > 0).ToList();
+        if (lignes.Count == 0) return 0;
+
+        var materiaux = await _uow.Materiaux.Query()
+            .Where(m => m.ChantierId == p.ChantierId)
+            .ToListAsync(ct);
+        if (materiaux.Count == 0) return 0;
+
+        var motif = MotifEntreeStock(p.Reference);
+        var nb = 0;
+
+        foreach (var l in lignes)
+        {
+            var mat = (l.MateriauId is long id ? materiaux.FirstOrDefault(m => m.Id == id) : null)
+                      ?? materiaux.FirstOrDefault(m => Texte.Identiques(m.Designation, l.Designation));
+            if (mat is null) continue;
+
+            if (!string.IsNullOrWhiteSpace(l.Unite) && !string.IsNullOrWhiteSpace(mat.Unite)
+                && !Texte.Identiques(l.Unite, mat.Unite))
+            {
+                _logger.LogWarning(
+                    "Entrée en stock ignorée pour {Ref} / {Designation} : unité de la prévision « {UniteLigne} » " +
+                    "différente de celle du stock « {UniteStock} ».",
+                    p.Reference, l.Designation, l.Unite, mat.Unite);
+                continue;
+            }
+
+            mat.QuantiteRecue += l.Quantite;
+            _uow.Materiaux.Update(mat);
+
+            await _uow.MouvementsMateriau.AddAsync(new MouvementMateriau
+            {
+                MateriauxId = mat.Id,
+                DateMouvement = DateTime.UtcNow,
+                QuantiteEntree = l.Quantite,
+                QuantiteSortie = 0,
+                Motif = motif,
+                SoldeSurBesoin = mat.Besoin - mat.QuantiteRecue,
+                SoldeEnStock = mat.StockDisponible
+            }, ct);
+            nb++;
+        }
+
+        return nb;
     }
 
     private async Task<PrevisionJournaliere?> ChargerAsync(long id, CancellationToken ct)

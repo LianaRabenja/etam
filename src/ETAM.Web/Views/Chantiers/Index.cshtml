@@ -1,5 +1,8 @@
 @model List<ETAM.Application.DTOs.ChantierDto>
-@{ ViewData["Title"] = "Chantiers"; }
+@using ETAM.Web.Helpers
+@{ ViewData["Title"] = "Chantiers";
+   // Budgets et consommations : colonnes visibles par l'Administrateur uniquement.
+   var voitMontants = User.VoitMontants(); }
 <div class="d-flex justify-content-between align-items-center mb-3">
     <p class="text-muted mb-0">@Model.Count chantier(s)</p>
     <div class="d-flex align-items-center">
@@ -7,18 +10,24 @@
         {
             <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouveau chantier</a>
         }
-        <div class="btn-group btn-group-sm ms-2" role="group">
-            <a class="btn btn-outline-danger" asp-controller="Rapports" asp-action="ChantiersPdf"><i class="fa-solid fa-file-pdf me-1"></i> PDF</a>
-            <a class="btn btn-outline-success" asp-controller="Rapports" asp-action="ChantiersExcel"><i class="fa-solid fa-file-excel me-1"></i> Excel</a>
-        </div>
+        @if (voitMontants)
+        {
+            <div class="btn-group btn-group-sm ms-2" role="group">
+                <a class="btn btn-outline-danger" asp-controller="Rapports" asp-action="ChantiersPdf"><i class="fa-solid fa-file-pdf me-1"></i> PDF</a>
+                <a class="btn btn-outline-success" asp-controller="Rapports" asp-action="ChantiersExcel"><i class="fa-solid fa-file-excel me-1"></i> Excel</a>
+            </div>
+        }
     </div>
 </div>
 <div class="etam-card p-3">
 <table class="table table-hover align-middle datatable">
     <thead><tr>
         <th>Code</th><th>Nom</th><th>Localisation</th><th>Statut</th>
-        <th class="text-end">Budget Matériel</th><th class="text-end">Consommation</th>
-        <th class="text-end">Réserve restante</th>
+        @if (voitMontants)
+        {
+            <th class="text-end">Budget Matériel</th><th class="text-end">Consommation</th>
+            <th class="text-end">Réserve restante</th>
+        }
         <th style="width:140px">Avancement</th><th></th>
     </tr></thead>
     <tbody>
@@ -35,9 +44,12 @@
             <td>@c.Nom</td>
             <td class="text-muted small">@c.Localisation</td>
             <td><span class="badge badge-statut @badge">@c.Statut</span></td>
-            <td class="text-end">@c.BudgetMateriel.ToString("N0")</td>
-            <td class="text-end">@c.Consommation.ToString("N0")</td>
-            <td class="text-end fw-semibold">@c.ReserveRestante.ToString("N0")</td>
+            @if (voitMontants)
+            {
+                <td class="text-end">@c.BudgetMateriel.ToString("N0")</td>
+                <td class="text-end">@c.Consommation.ToString("N0")</td>
+                <td class="text-end fw-semibold">@c.ReserveRestante.ToString("N0")</td>
+            }
             <td>
                 <div class="etam-progress"><span style="width:@c.PourcentageAvancement%"></span></div>
                 <div class="small text-muted">@c.PourcentageAvancement%</div>

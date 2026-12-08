@@ -1,4 +1,5 @@
 using ETAM.Application.Interfaces;
+using ETAM.Web.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,6 +21,25 @@ public class HomeController : Controller
             return RedirectToAction(nameof(Accueil));
 
         var model = await _dashboard.ObtenirAsync(ct);
+
+        // Le Correspondant garde le tableau de bord, mais sans aucun montant : on les
+        // retire du modèle lui-même, pas seulement de l'affichage, pour qu'aucun chiffre
+        // ne parte dans la page (les graphiques reçoivent leurs données en clair).
+        if (!User.VoitMontants())
+        {
+            model.BudgetCompteRestant = 0;
+            model.BudgetMaterielRestant = 0;
+            model.DepensesDuMois = 0;
+            model.ValeurTotaleMateriaux = 0;
+            model.TresorerieTotale = 0;
+            model.TotalDettes = 0;
+            model.MoisLabels.Clear();
+            model.DepensesMensuelles.Clear();
+            model.ChantiersLabels.Clear();
+            model.ConsommationParChantier.Clear();
+            model.TopMateriauxLabels.Clear();
+            model.TopMateriauxValeurs.Clear();
+        }
         return View(model);
     }
 

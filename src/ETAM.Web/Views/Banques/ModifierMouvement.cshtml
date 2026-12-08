@@ -1,0 +1,52 @@
+@model ETAM.Domain.Entities.MouvementBancaire
+@using ETAM.Domain.Enums
+@{
+    ViewData["Title"] = "Modifier un mouvement";
+    var vientDUnePrevision = ViewBag.VientDUnePrevision as bool? ?? false;
+}
+<div class="etam-card p-4" style="max-width:620px">
+    <p class="text-muted">
+        Compte <strong>@Model.CompteBancaire?.Banque — @Model.CompteBancaire?.Nom</strong>
+        (solde actuel : @Model.CompteBancaire?.Solde.ToString("N0") Ar).
+        Le solde est recalculé à l'enregistrement ; l'ancienne et la nouvelle valeur restent dans le journal d'audit.
+    </p>
+    @if (vientDUnePrevision)
+    {
+        <div class="alert alert-warning small">
+            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+            Ce mouvement est la sortie d'argent d'une prévision réelle. Changer son montant ici ne change pas
+            la prévision : vérifiez que les deux restent d'accord.
+        </div>
+    }
+    @if (!Model.EstValide)
+    {
+        <div class="alert alert-info small">Demande de fléchage pas encore validée : elle n'a encore aucun effet sur le budget.</div>
+    }
+    <form asp-action="ModifierMouvement" asp-route-id="@Model.Id" method="post">
+        <div class="row g-3">
+            <div class="col-md-4"><label class="form-label">Date</label>
+                <input name="date" type="date" class="form-control" value="@Model.Date.ToString("yyyy-MM-dd")" required /></div>
+            <div class="col-md-4"><label class="form-label">Type</label>
+                <select name="type" class="form-select">
+                    <option value="0" selected="@(Model.Type == TypeMouvementBancaire.Depot)">Dépôt</option>
+                    <option value="1" selected="@(Model.Type == TypeMouvementBancaire.Retrait)">Retrait</option>
+                    <option value="2" selected="@(Model.Type == TypeMouvementBancaire.Virement)">Virement / paiement</option>
+                    <option value="3" selected="@(Model.Type == TypeMouvementBancaire.Frais)">Frais bancaires</option>
+                    <option value="4" selected="@(Model.Type == TypeMouvementBancaire.Flechage)">Fléchage (réservation)</option>
+                </select></div>
+            <div class="col-md-4"><label class="form-label">Montant (Ar)</label>
+                <input name="montant" type="number" step="0.01" min="0" class="form-control text-end" required
+                       value="@Model.Montant.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></div>
+            <div class="col-md-6"><label class="form-label">Bénéficiaire</label>
+                <input name="beneficiaire" class="form-control" value="@Model.Beneficiaire" /></div>
+            <div class="col-md-6"><label class="form-label">Référence</label>
+                <input name="reference" class="form-control" value="@Model.Reference" /></div>
+            <div class="col-12"><label class="form-label">Motif</label>
+                <input name="motif" class="form-control" value="@Model.Motif" /></div>
+        </div>
+        <div class="mt-4">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i> Enregistrer</button>
+            <a asp-action="Details" asp-route-id="@Model.CompteBancaireId" class="btn btn-light">Annuler</a>
+        </div>
+    </form>
+</div>

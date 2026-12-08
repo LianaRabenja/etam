@@ -72,80 +72,33 @@
                 </div>
             </div>
             <p class="text-muted mb-3">Chantier : <strong>@Model.Chantier?.Nom</strong> · @Model.DatePrevision.ToString("dd/MM/yyyy")</p>
-            <table class="table table-sm align-middle">
-                <thead><tr>
-                    <th>Désignation</th>
-                    @if (afficherPoste) { <th>Poste prévu</th> }
-                    <th class="text-end">Qté</th><th class="text-end">P.U.</th><th class="text-end">Total</th>
-                    @if (afficherPoste) { <th class="text-end">Reste sur l'enveloppe</th> }
-                </tr></thead>
-                <tbody>
-                @foreach (var l in Model.Lignes)
-                {
-                    <tr>
-                        <td>@l.Designation<div class="small text-muted">@l.Categorie</div></td>
-                        @if (afficherPoste)
-                        {
-                        <td class="small">
-                            @if (l.PrevisionGlobaleLigne is not null)
-                            {
-                                var env = l.PrevisionGlobaleLigne.Quantite * l.PrevisionGlobaleLigne.PrixUnitaire;
-                                <span class="fw-semibold">@l.PrevisionGlobaleLigne.Rubrique</span>
-                                <div class="text-muted" title="Enveloppe : @env.ToString("N0") Ar">
-                                    @l.PrevisionGlobaleLigne.Designation
-                                </div>
-                            }
-                            else
-                            {
-                                <span class="badge bg-warning text-dark">Non rattaché</span>
-                            }
-                        </td>
-                        }
-                        <td class="text-end">@l.Quantite.ToString("N2")</td>
-                        <td class="text-end">@l.PrixUnitaireEstime.ToString("N0")</td>
-                        <td class="text-end fw-semibold">@l.Total.ToString("N0")</td>
-                        @if (afficherPoste)
-                        {
-                        <td class="text-end">
-                            @if (l.PrevisionGlobaleLigne is null)
-                            {
-                                <span class="text-muted">—</span>
-                            }
-                            else if (resteApres.TryGetValue(l.Id, out var reste))
-                            {
-                                var env = l.PrevisionGlobaleLigne.Quantite * l.PrevisionGlobaleLigne.PrixUnitaire;
-                                var pct = env <= 0 ? 0 : (double)((env - reste) / env) * 100d;
-                                <span class="fw-semibold @(reste < 0 ? "text-danger" : pct >= 50 ? "text-warning" : "text-success")">
-                                    @reste.ToString("N0")
-                                </span>
-                                <div class="small text-muted">@pct.ToString("N0") % consommé</div>
-                                @if (reste < 0)
-                                {
-                                    <div class="small text-danger">enveloppe dépassée</div>
-                                }
-                            }
-                            else
-                            {
-                                <span class="text-muted">—</span>
-                            }
-                        </td>
-                        }
-                    </tr>
-                }
-                </tbody>
-                <tfoot><tr>
-                    <th colspan="@(afficherPoste ? 5 : 4)" class="text-end">Total</th>
-                    <th class="text-end">@Model.Total.ToString("N0") Ar</th>
-                    @if (afficherPoste) { <th></th> }
-                </tr></tfoot>
-            </table>
-            @if (resteApres.Any() && estProjection)
+            @* Lignes groupées par rubrique, présentées comme le plan du projet. *@
+            @foreach (var groupe in Model.Lignes
+                .GroupBy(l => string.IsNullOrWhiteSpace(l.Categorie) ? "Divers" : l.Categorie.Trim())
+                .OrderBy(g => ETAM.Domain.Common.RubriquesPrevision.Ordre(g.Key)).ThenBy(g => g.Key))
             {
-                <p class="small text-warning mb-1">
-                    <i class="fa-solid fa-circle-info me-1"></i>
-                    Reste indicatif : cette prévision n'est pas encore validée.
-                </p>
+                <h6 class="fw-bold mt-3 mb-2"><i class="fa-solid fa-folder-open me-1 text-primary"></i> @groupe.Key
+                    <span class="text-muted fw-normal">— sous-total @groupe.Sum(l => l.Total).ToString("N0") Ar</span></h6>
+                <table class="table table-sm align-middle mb-2">
+                    <thead><tr><th>Désignation</th><th>Unité</th><th class="text-end">Quantité</th><th class="text-end">Prix unitaire</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                    @foreach (var l in groupe)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@l.Designation</td>
+                            <td class="small text-muted">@l.Unite</td>
+                            <td class="text-end">@l.Quantite.ToString("#,0.###")</td>
+                            <td class="text-end">@l.PrixUnitaireEstime.ToString("N0")</td>
+                            <td class="text-end fw-semibold">@l.Total.ToString("N0")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
             }
+            <div class="d-flex justify-content-between align-items-center border-top pt-2 mb-2">
+                <span class="fw-bold">Total de la prévision</span>
+                <span class="fw-bold text-primary">@Model.Total.ToString("N0") Ar</span>
+            </div>
             @if (!string.IsNullOrEmpty(Model.Observation)) { <p class="small text-muted mb-0">@Model.Observation</p> }
             @if (!string.IsNullOrEmpty(Model.MotifRefus)) { <p class="small text-danger mb-0">Motif de refus : @Model.MotifRefus</p> }
         </div>
@@ -209,12 +162,27 @@
                     <button class="btn btn-success w-100"><i class="fa-solid fa-gears me-1"></i> Exécuter</button>
                 </form>
             }
-            @if (Model.Statut != StatutPrevision.Executee && Model.Statut != StatutPrevision.Refusee
-                 && peutDecider)
+            @* Refuser : le Correspondant tant qu'il n'a pas validé (brouillon, soumise) ;
+               l'Administrateur jusqu'à l'exécution. Une fois l'argent sorti, on ne refuse plus. *@
+            @{
+                var peutRefuser = User.IsInRole("Administrateur")
+                    ? Model.Statut is StatutPrevision.Brouillon or StatutPrevision.Soumise
+                                   or StatutPrevision.ValideeResponsableFinancier or StatutPrevision.ValideeAdministrateur
+                    : User.IsInRole("Correspondant")
+                      && Model.Statut is StatutPrevision.Brouillon or StatutPrevision.Soumise;
+            }
+            @if (peutRefuser)
             {
                 <button class="btn btn-outline-danger w-100" data-bs-toggle="modal" data-bs-target="#modalRefus">
                     <i class="fa-solid fa-xmark me-1"></i> Refuser
                 </button>
+            }
+            @if (Model.Statut == StatutPrevision.ValideeResponsableFinancier && !User.IsInRole("Administrateur") && peutDecider)
+            {
+                <div class="alert alert-info small mb-0">
+                    <i class="fa-solid fa-hourglass-half me-1"></i>
+                    Vous avez validé cette prévision. Elle attend maintenant la validation de l'Administrateur.
+                </div>
             }
             @if (Model.Statut == StatutPrevision.Executee)
             {

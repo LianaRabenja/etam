@@ -1,0 +1,109 @@
+@model IEnumerable<ETAM.Domain.Suivi.PlanSuivi>
+@*
+    Reste du plan du projet, en QUANTITÉS, présenté comme le plan lui-même : un bloc
+    par rubrique, une ligne par article. Pour chaque article : prévu, déjà pris (prévisions
+    validées), demandé en attente (demandes de chantier et prévisions pas encore validées),
+    reste à demander. Un clic sur l'article montre le détail de chaque demande.
+    Utilisé par la liste des prévisions réelles et par la liste des demandes de chantier.
+*@
+@{
+    var plans = Model?.ToList() ?? new List<ETAM.Domain.Suivi.PlanSuivi>();
+    var plusieurs = plans.Count > 1;
+    string Qte(decimal q) => q.ToString("#,0.###");
+}
+
+@foreach (var plan in plans)
+{
+    <details class="mb-3" open="@(!plusieurs)">
+        <summary class="h6 fw-bold mb-3" style="cursor:pointer">
+            Reste du plan du projet — @plan.ChantierNom
+            <span class="text-muted fw-normal small ms-1">@plan.PlanReference</span>
+        </summary>
+
+        @foreach (var rub in plan.Rubriques)
+        {
+            <div class="etam-card p-3 mb-3">
+                <h6 class="fw-bold mb-3"><i class="fa-solid fa-folder-open me-1 text-primary"></i> @rub.Nom
+                    <span class="text-muted fw-normal">— @rub.Postes.Count article(s)</span></h6>
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr>
+                        <th>Désignation</th>
+                        <th>Unité</th>
+                        <th class="text-end">Quantité prévue</th>
+                        <th class="text-end">Déjà pris</th>
+                        <th class="text-end">En attente</th>
+                        <th class="text-end">Reste à demander</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var p in rub.Postes)
+                    {
+                        <tr>
+                            <td class="fw-semibold">
+                                @if (p.Imputations.Any())
+                                {
+                                    <details>
+                                        <summary style="cursor:pointer">@p.Designation</summary>
+                                        <ul class="list-unstyled small fw-normal text-muted mb-0 mt-1 ms-3">
+                                            @foreach (var i in p.Imputations)
+                                            {
+                                                <li>
+                                                    @i.Date.ToString("dd/MM/yyyy") ·
+                                                    @if (i.EstDemande)
+                                                    {
+                                                        <a asp-controller="Approvisionnement" asp-action="Details" asp-route-id="@i.PrevisionId">@i.Reference</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <a asp-controller="Prevision" asp-action="Details" asp-route-id="@i.PrevisionId">@i.Reference</a>
+                                                    }
+                                                    · @Qte(i.Quantite) @(i.Unite ?? p.Unite)
+                                                    @if (i.EnCours) { <span class="badge bg-light text-dark border ms-1">en attente</span> }
+                                                </li>
+                                            }
+                                        </ul>
+                                    </details>
+                                }
+                                else
+                                {
+                                    @p.Designation
+                                }
+                            </td>
+                            <td class="small text-muted">@p.Unite</td>
+                            <td class="text-end">@Qte(p.QuantitePrevue)</td>
+                            <td class="text-end">@Qte(p.QuantiteConsommee)</td>
+                            <td class="text-end">@(p.QuantiteEnCours > 0 ? Qte(p.QuantiteEnCours) : "—")</td>
+                            <td class="text-end fw-semibold">
+                                @if (p.QuantiteRestante < 0)
+                                {
+                                    <span class="text-danger">@Qte(p.QuantiteRestante) (dépassé)</span>
+                                }
+                                else
+                                {
+                                    @Qte(p.QuantiteRestante)
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (rub.HorsPlan.Any())
+                    {
+                        <tr>
+                            <td colspan="6" class="small text-muted">
+                                <details>
+                                    <summary style="cursor:pointer">Hors plan : @rub.HorsPlan.Count ligne(s) sans article prévu</summary>
+                                    <ul class="list-unstyled mb-0 mt-1 ms-3">
+                                        @foreach (var i in rub.HorsPlan)
+                                        {
+                                            <li>@i.Date.ToString("dd/MM/yyyy") · @i.Reference · @i.Designation · @Qte(i.Quantite) @i.Unite
+                                                @if (i.EnCours) { <span class="badge bg-light text-dark border ms-1">en attente</span> }</li>
+                                        }
+                                    </ul>
+                                </details>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </details>
+}

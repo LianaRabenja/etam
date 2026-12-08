@@ -1,0 +1,310 @@
+@*
+    Script du tableau des lignes (_LignesPlan). À rendre dans la section Scripts
+    de la vue, APRÈS le formulaire : il s'appuie sur le select name="ChantierId".
+*@
+<script>
+(function () {
+    const lire = id => {
+        try { return JSON.parse(document.getElementById(id)?.textContent.trim() || '[]'); }
+        catch (e) { return []; }
+    };
+
+    const RUBRIQUES = lire('rubriquesOfficielles');
+    const POSTES = lire('postesGlobaux');
+    const RUB_RESTE = lire('rubriquesReste');
+    const CATALOGUE = lire('catalogueData');
+    const INITIALES = lire('lignesData');
+
+    const tbody = document.querySelector('#tblLignes tbody');
+    const form = tbody.closest('form');
+    const selChantier = form.querySelector('[name="ChantierId"]');
+    let uid = 0;
+
+    // ---------- Outils ----------
+    // Saisie avec virgules de milliers -> nombre.
+    function lireMontant(v) {
+        if (v === null || v === undefined) return 0;
+        const n = Number(String(v).replace(/[\s  ]/g, '').replace(/,/g, ''));
+        return Number.isFinite(n) ? n : 0;
+    }
+    const fmt = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(v || 0));
+    const fmtQ = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(v || 0);
+    const norm = t => (t || '').toString().toLowerCase()
+        .replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ').trim();
+    const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const chantierId = () => parseInt(selChantier?.value || '0', 10);
+    const postesDuChantier = () => POSTES.filter(p => p.ChantierId === chantierId());
+    const rubriqueDuPlan = rub => RUB_RESTE.find(r => r.ChantierId === chantierId() && norm(r.Rubrique) === norm(rub));
+    const articleCatalogue = des => CATALOGUE.find(a => norm(a.Designation) === norm(des) && norm(des) !== '');
+
+    // ---------- Une ligne ----------
+    function optionsRubriques(valeur) {
+        let html = '<option value="">-- rubrique --</option>';
+        RUBRIQUES.forEach(r => {
+            html += `<option value="${esc(r)}"${norm(r) === norm(valeur) ? ' selected' : ''}>${esc(r)}</option>`;
+        });
+        // Ancienne rubrique libre (ligne saisie avant la liste fixe) : on la garde.
+        if (valeur && !RUBRIQUES.some(r => norm(r) === norm(valeur)))
+            html += `<option value="${esc(valeur)}" selected>${esc(valeur)} (ancienne)</option>`;
+        return html;
+    }
+
+    function ajouterLigne(d) {
+        d = d || {};
+        const n = uid++;
+        const prix = d.PrixUnitaireEstime ? fmt(d.PrixUnitaireEstime) : '';
+        const cache = (nom, v) => (v !== null && v !== undefined && v !== '')
+            ? `<input type="hidden" name="Lignes[0].${nom}" value="${esc(v)}">` : '';
+
+        tbody.insertAdjacentHTML('beforeend', `<tr>
+            <td>
+                <select name="Lignes[0].Categorie" class="form-select form-select-sm js-rub" required>
+                    ${optionsRubriques(d.Categorie)}
+                </select>
+            </td>
+            <td>
+                <input name="Lignes[0].Designation" class="form-control form-control-sm js-des"
+                       list="dl-${n}" value="${esc(d.Designation)}" autocomplete="off" required>
+                <datalist id="dl-${n}" class="js-dl"></datalist>
+                <input type="hidden" name="Lignes[0].PrevisionGlobaleLigneId" class="js-poste"
+                       value="${esc(d.PrevisionGlobaleLigneId)}">
+                <input type="hidden" name="Lignes[0].TypeBudget" value="1">
+                ${cache('MateriauId', d.MateriauId)}
+                ${cache('DetteFournisseurId', d.DetteFournisseurId)}
+                <div class="js-reste small text-muted mt-1"></div>
+            </td>
+            <td>
+                <input name="Lignes[0].Unite" class="form-control form-control-sm js-unite"
+                       maxlength="20" placeholder="t, sac, j..." value="${esc(d.Unite)}">
+            </td>
+            <td>
+                <input name="Lignes[0].Quantite" type="number" step="0.001" min="0"
+                       class="form-control form-control-sm text-end js-q" value="${d.Quantite ?? 1}">
+            </td>
+            <td>
+                <input name="Lignes[0].PrixUnitaireEstime" type="text" inputmode="numeric" autocomplete="off"
+                       class="form-control form-control-sm text-end js-prix" value="${prix}" placeholder="0">
+            </td>
+            <td class="text-end fw-semibold js-total">0</td>
+            <td>
+                <button type="button" class="btn btn-sm btn-outline-danger js-del" title="Retirer la ligne">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </td>
+        </tr>`);
+
+        const tr = tbody.lastElementChild;
+        remplirListe(tr);
+        verrouillerPrix(tr, false);
+        renumeroter();
+    }
+
+    // Les champs doivent s'appeler Lignes[0], Lignes[1]... sans trou : ASP.NET
+    // s'arrête au premier numéro manquant et ignore la suite.
+    function renumeroter() {
+        tbody.querySelectorAll('tr').forEach((tr, i) => {
+            tr.querySelectorAll('[name^="Lignes["]').forEach(el => {
+                el.name = el.name.replace(/^Lignes\[\d+\]/, 'Lignes[' + i + ']');
+            });
+        });
+    }
+
+    // Propositions de désignation : les articles du plan pour cette rubrique,
+    // puis le catalogue.
+    function remplirListe(tr) {
+        const rub = tr.querySelector('.js-rub').value;
+        const dl = tr.querySelector('.js-dl');
+        const vus = new Set();
+        let html = '';
+
+        postesDuChantier()
+            .filter(p => !rub || norm(p.Rubrique) === norm(rub))
+            .forEach(p => {
+                vus.add(norm(p.Designation));
+                const resteQ = p.QuantitePrevue - p.QuantitePrise - p.QuantiteEnCours;
+                html += `<option value="${esc(p.Designation)}">Plan — reste ${fmtQ(resteQ)} ${esc(p.Unite || '')}</option>`;
+            });
+
+        CATALOGUE.forEach(a => {
+            if (vus.has(norm(a.Designation))) return;
+            vus.add(norm(a.Designation));
+            html += `<option value="${esc(a.Designation)}">Catalogue — ${fmt(a.PrixUnitaire)} Ar</option>`;
+        });
+
+        dl.innerHTML = html;
+    }
+
+    // Retrouve le poste du plan qui correspond à la ligne.
+    function chercherPoste(tr) {
+        const liste = postesDuChantier();
+        const d = norm(tr.querySelector('.js-des').value);
+        const r = norm(tr.querySelector('.js-rub').value);
+        if (!liste.length || !d) return null;
+
+        const memeRub = liste.filter(p => !r || norm(p.Rubrique) === r);
+        return memeRub.find(p => norm(p.Designation) === d)
+            || liste.find(p => norm(p.Designation) === d)
+            || memeRub.find(p => { const pd = norm(p.Designation); return pd && (pd.includes(d) || d.includes(pd)); })
+            || null;
+    }
+
+    function verrouillerPrix(tr, verrou) {
+        const prix = tr.querySelector('.js-prix');
+        prix.readOnly = verrou;
+        prix.classList.toggle('bg-light', verrou);
+        prix.title = verrou ? 'Prix du catalogue — non modifiable' : '';
+    }
+
+    // La désignation vient d'être saisie : poste, unité et prix se remplissent seuls.
+    function surDesignation(tr) {
+        const rubSel = tr.querySelector('.js-rub');
+        const unite = tr.querySelector('.js-unite');
+        const prix = tr.querySelector('.js-prix');
+        const poste = chercherPoste(tr);
+        const article = articleCatalogue(tr.querySelector('.js-des').value);
+
+        tr.querySelector('.js-poste').value = poste ? poste.Id : '';
+
+        if (poste && !rubSel.value) {
+            rubSel.value = RUBRIQUES.find(r => norm(r) === norm(poste.Rubrique)) || '';
+            remplirListe(tr);
+        }
+
+        if (!unite.value.trim())
+            unite.value = (poste && poste.Unite) || (article && article.Unite) || '';
+
+        if (article) {
+            prix.value = fmt(article.PrixUnitaire);
+            verrouillerPrix(tr, true);
+        } else {
+            verrouillerPrix(tr, false);
+            if (poste && lireMontant(prix.value) === 0 && poste.PrixUnitaire > 0)
+                prix.value = fmt(poste.PrixUnitaire);
+        }
+        recalculer();
+    }
+
+    // ---------- Totaux et restes ----------
+    // Le reste se lit en QUANTITÉ (« il reste 8 m³ à demander »), pas en Ariary.
+    // Texte gris ; rouge seulement quand la demande dépasse le plan.
+    function recalculer() {
+        let total = 0;
+        const qteParPoste = {};
+        const sansChantier = !chantierId();
+
+        tbody.querySelectorAll('tr').forEach(tr => {
+            const q = parseFloat(tr.querySelector('.js-q').value) || 0;
+            const montant = q * lireMontant(tr.querySelector('.js-prix').value);
+            total += montant;
+            tr.querySelector('.js-total').textContent = fmt(montant);
+
+            const info = tr.querySelector('.js-reste');
+            const posteId = parseInt(tr.querySelector('.js-poste').value || '0', 10);
+            const poste = POSTES.find(p => p.Id === posteId);
+            const designation = tr.querySelector('.js-des').value.trim();
+            const rub = tr.querySelector('.js-rub').value;
+            let html = '';
+
+            if (sansChantier) {
+                html = 'Choisissez le chantier pour voir le reste du plan.';
+            } else if (poste) {
+                const nom = esc(poste.Designation);
+                const unite = tr.querySelector('.js-unite').value.trim();
+                const u = esc(poste.Unite || unite || '');
+
+                // 3 t contre 11 m³ ne se compare pas : on le signale sans calculer.
+                const memeUnite = !poste.Unite || !unite || norm(poste.Unite) === norm(unite);
+
+                if (!memeUnite) {
+                    html = `Unité différente du plan (${esc(poste.Unite)}) : reste non comparable`;
+                } else {
+                    const avant = qteParPoste[posteId] || 0;
+                    qteParPoste[posteId] = avant + q;
+                    const dispo = poste.QuantitePrevue - poste.QuantitePrise - poste.QuantiteEnCours - avant;
+                    const reste = dispo - q;
+                    const enCours = poste.QuantiteEnCours > 0
+                        ? ` — ${fmtQ(poste.QuantiteEnCours)} ${u} sont déjà demandés et en attente de validation` : '';
+
+                    html = reste >= 0
+                        ? `Reste « ${nom} » : ${fmtQ(reste)} ${u} à demander sur ${fmtQ(poste.QuantitePrevue)} ${u} prévus`
+                        : `<span class="text-danger fw-semibold">Dépasse le plan : vous demandez ${fmtQ(q)} ${u}, `
+                          + `il ne reste que ${fmtQ(Math.max(dispo, 0))} ${u} à demander sur ${fmtQ(poste.QuantitePrevue)} ${u} prévus${enCours}</span>`;
+                }
+            } else if (rub && designation) {
+                html = 'Article hors plan du projet';
+            }
+            info.innerHTML = html;
+        });
+
+        document.getElementById('totalGeneral').textContent = fmt(total) + ' Ar';
+    }
+
+    // ---------- Événements ----------
+    document.getElementById('btnAdd').addEventListener('click', () => ajouterLigne());
+
+    tbody.addEventListener('click', e => {
+        if (!e.target.closest('.js-del')) return;
+        e.target.closest('tr').remove();
+        renumeroter();
+        recalculer();
+    });
+
+    tbody.addEventListener('change', e => {
+        const tr = e.target.closest('tr');
+        if (!tr) return;
+        if (e.target.classList.contains('js-rub')) { remplirListe(tr); surDesignation(tr); }
+        else if (e.target.classList.contains('js-des')) surDesignation(tr);
+        else recalculer();
+    });
+
+    tbody.addEventListener('input', e => {
+        const tr = e.target.closest('tr');
+        if (!tr) return;
+        if (e.target.classList.contains('js-des')) {
+            // Choix dans la liste proposée : on rattache tout de suite.
+            const choisi = [...tr.querySelector('.js-dl').options].some(o => o.value === e.target.value);
+            if (choisi) { surDesignation(tr); return; }
+            tr.querySelector('.js-poste').value = '';
+        }
+        recalculer();
+    });
+
+    tbody.addEventListener('focusout', e => {
+        if (e.target.classList.contains('js-prix')) {
+            const v = e.target.value.trim();
+            if (v !== '') e.target.value = fmt(lireMontant(v));
+            recalculer();
+        }
+    });
+
+    selChantier?.addEventListener('change', () => {
+        tbody.querySelectorAll('tr').forEach(tr => {
+            remplirListe(tr);
+            const poste = chercherPoste(tr);
+            tr.querySelector('.js-poste').value = poste ? poste.Id : '';
+        });
+        recalculer();
+    });
+
+    // Avant l'envoi : les montants repartent sans virgules.
+    form.addEventListener('submit', () => {
+        tbody.querySelectorAll('.js-prix').forEach(c => { c.value = String(lireMontant(c.value)); });
+    });
+
+    // ---------- Démarrage ----------
+    if (INITIALES.length) {
+        INITIALES.forEach(ajouterLigne);
+        // Une ligne au prix du catalogue reste verrouillée en modification.
+        tbody.querySelectorAll('tr').forEach(tr => {
+            if (articleCatalogue(tr.querySelector('.js-des').value)) verrouillerPrix(tr, true);
+        });
+    } else {
+        ajouterLigne();
+    }
+    recalculer();
+})();
+</script>

@@ -13,6 +13,12 @@ public class PrevisionLigne : BaseEntity
     public PrevisionJournaliere PrevisionJournaliere { get; set; } = null!;
 
     public string Designation { get; set; } = null!;
+
+    /// <summary>
+    /// Rubrique de la ligne : l'une des six de <see cref="RubriquesPrevision"/>,
+    /// les mêmes que dans le plan du projet. Le nom de la colonne est resté
+    /// « Categorie » pour ne pas toucher aux données déjà saisies.
+    /// </summary>
     public string Categorie { get; set; } = null!;
     public TypeBudget TypeBudget { get; set; }
 
@@ -34,6 +40,9 @@ public class PrevisionLigne : BaseEntity
     /// </summary>
     public long? PrevisionGlobaleLigneId { get; set; }
     public PrevisionGlobaleLigne? PrevisionGlobaleLigne { get; set; }
+
+    /// <summary>Unité de la quantité (t, sac, m³, jour, forfait...), comme dans le plan du projet.</summary>
+    public string? Unite { get; set; }
 
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }

@@ -6,9 +6,117 @@
    var peutDecider = User.IsInRole("Administrateur") || User.IsInRole("Correspondant");
    var estAdmin = User.IsInRole("Administrateur");
    var cumul = ViewBag.Cumul as CumulPeriode;
-   var cumuls = ViewBag.Cumuls as List<CumulPeriode>; }
+   var cumuls = ViewBag.Cumuls as List<CumulPeriode>;
+   var suiviPlan = ViewBag.SuiviPlan as List<ETAM.Domain.Suivi.PlanSuivi> ?? new();
+   var aPeriodes = (cumuls?.Any() ?? false) || cumul is not null; }
 <partial name="_FiltreChantier" />
 
+@* La page est rangée en onglets : la liste d'abord, puis les périodes à clôturer,
+   puis ce qui reste à demander sur le plan du projet. *@
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <ul class="nav nav-pills" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#onglet-liste" type="button" role="tab">
+                <i class="fa-solid fa-list me-1"></i> Prévisions <span class="badge bg-light text-dark ms-1">@Model.Count</span>
+            </button>
+        </li>
+        @if (aPeriodes)
+        {
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-periodes" type="button" role="tab">
+                    <i class="fa-solid fa-calendar-week me-1"></i> Périodes en cours
+                </button>
+            </li>
+        }
+        @if (suiviPlan.Any())
+        {
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-plan" type="button" role="tab">
+                    <i class="fa-solid fa-sitemap me-1"></i> Reste du plan
+                </button>
+            </li>
+        }
+    </ul>
+    <div class="d-flex align-items-center">
+        @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant"))
+        {
+            <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouvelle prévision</a>
+        }
+        <partial name="_BoutonsExport" model='new ETAM.Web.Models.ExportLiens("Prevision", "ExportListe")' />
+    </div>
+</div>
+
+<div class="tab-content">
+<div class="tab-pane fade show active" id="onglet-liste" role="tabpanel">
+<div class="etam-card p-3">
+<table class="table table-hover align-middle datatable">
+    <thead><tr>
+        <th>Référence</th><th>Chantier</th><th>Date</th><th>Statut</th>
+        <th class="text-end">Total</th>
+        <th class="text-end">Cumul restant</th>
+        <th style="width:280px">Workflow</th>
+    </tr></thead>
+    <tbody>
+    @foreach (var p in Model)
+    {
+        var badge = p.Statut switch {
+            StatutPrevision.Brouillon => "bg-secondary",
+            StatutPrevision.Soumise => "bg-info text-dark",
+            StatutPrevision.ValideeResponsableFinancier => "bg-primary",
+            StatutPrevision.ValideeAdministrateur => "bg-warning text-dark",
+            StatutPrevision.Executee => "bg-success",
+            StatutPrevision.Refusee => "bg-danger",
+            _ => "bg-secondary" };
+
+        // Le cumul restant n'a de sens qu'une fois l'argent sorti de la banque. Avant
+        // l'exécution, la journée n'est qu'une demande : on laisse la case vide plutôt
+        // que d'afficher un zéro qui se lirait comme un montant réel.
+        //
+        // Ce cumul n'est pas propre à la journée : il porte tout ce qui reste de la
+        // période, puisque le reste de chaque journée est reporté sur la suivante.
+        // La ligne la plus récente donne donc le reste du chantier.
+        var ouverte = p.Statut == StatutPrevision.Executee
+                      || p.Statut == StatutPrevision.RapportSoumis
+                      || p.Statut == StatutPrevision.Cloturee;
+        <tr>
+            <td class="fw-semibold"><a asp-action="Details" asp-route-id="@p.Id" class="text-decoration-none">@p.Reference</a></td>
+            <td>@p.Chantier?.Nom</td>
+            <td>@p.DatePrevision.ToString("dd/MM/yyyy")</td>
+            <td><span class="badge badge-statut @badge">@p.Statut</span></td>
+            <td class="text-end">@p.Total.ToString("N0") Ar</td>
+            <td class="text-end fw-semibold"
+                style="color:@(ouverte && p.Reliquat > 0 ? "#047857" : "#64748b")">
+                @(ouverte ? p.Reliquat.ToString("N0") : "")
+            </td>
+            <td class="text-end text-nowrap">
+                @{
+                    var (libelle, couleur) = !peutDecider
+                        ? ("Détails", "btn-light")
+                        : p.Statut switch
+                    {
+                        StatutPrevision.Brouillon => ("Examiner / Soumettre", "btn-outline-info"),
+                        StatutPrevision.Soumise => ("Examiner / Valider", "btn-outline-primary"),
+                        StatutPrevision.ValideeResponsableFinancier => ("Examiner / Valider", "btn-outline-warning"),
+                        StatutPrevision.ValideeAdministrateur => ("Examiner / Exécuter", "btn-success"),
+                        _ => ("Détails", "btn-light")
+                    };
+                }
+                @if (p.EstModifiable && peutDecider)
+                {
+                    <a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
+                }
+                <a asp-action="Details" asp-route-id="@p.Id" class="btn btn-sm @couleur">
+                    <i class="fa-solid fa-eye me-1"></i>@libelle
+                </a>
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>
+</div>
+
+<div class="tab-pane fade" id="onglet-periodes" role="tabpanel">
 @* ---- Vue d'ensemble : où en est chaque chantier avant de clôturer la semaine ---- *@
 @if (cumuls is not null && cumuls.Any())
 {
@@ -207,84 +315,27 @@
     </div>
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <p class="text-muted mb-0">@Model.Count prévision(s)</p>
-    <div class="d-flex align-items-center">
-        @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant"))
-        {
-            <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouvelle prévision</a>
-        }
-        <partial name="_BoutonsExport" model='new ETAM.Web.Models.ExportLiens("Prevision", "ExportListe")' />
-    </div>
 </div>
-<div class="etam-card p-3">
-<table class="table table-hover align-middle datatable">
-    <thead><tr>
-        <th>Référence</th><th>Chantier</th><th>Date</th><th>Statut</th>
-        <th class="text-end">Total</th>
-        <th class="text-end">Cumul restant</th>
-        <th style="width:280px">Workflow</th>
-    </tr></thead>
-    <tbody>
-    @foreach (var p in Model)
-    {
-        var badge = p.Statut switch {
-            StatutPrevision.Brouillon => "bg-secondary",
-            StatutPrevision.Soumise => "bg-info text-dark",
-            StatutPrevision.ValideeResponsableFinancier => "bg-primary",
-            StatutPrevision.ValideeAdministrateur => "bg-warning text-dark",
-            StatutPrevision.Executee => "bg-success",
-            StatutPrevision.Refusee => "bg-danger",
-            _ => "bg-secondary" };
 
-        // Le cumul restant n'a de sens qu'une fois l'argent sorti de la banque. Avant
-        // l'exécution, la journée n'est qu'une demande : on laisse la case vide plutôt
-        // que d'afficher un zéro qui se lirait comme un montant réel.
-        //
-        // Ce cumul n'est pas propre à la journée : il porte tout ce qui reste de la
-        // période, puisque le reste de chaque journée est reporté sur la suivante.
-        // La ligne la plus récente donne donc le reste du chantier.
-        var ouverte = p.Statut == StatutPrevision.Executee
-                      || p.Statut == StatutPrevision.RapportSoumis
-                      || p.Statut == StatutPrevision.Cloturee;
-        <tr>
-            <td class="fw-semibold"><a asp-action="Details" asp-route-id="@p.Id" class="text-decoration-none">@p.Reference</a></td>
-            <td>@p.Chantier?.Nom</td>
-            <td>@p.DatePrevision.ToString("dd/MM/yyyy")</td>
-            <td><span class="badge badge-statut @badge">@p.Statut</span></td>
-            <td class="text-end">@p.Total.ToString("N0") Ar</td>
-            <td class="text-end fw-semibold"
-                style="color:@(ouverte && p.Reliquat > 0 ? "#047857" : "#64748b")">
-                @(ouverte ? p.Reliquat.ToString("N0") : "")
-            </td>
-            <td class="text-end text-nowrap">
-                @{
-                    var (libelle, couleur) = !peutDecider
-                        ? ("Détails", "btn-light")
-                        : p.Statut switch
-                    {
-                        StatutPrevision.Brouillon => ("Examiner / Soumettre", "btn-outline-info"),
-                        StatutPrevision.Soumise => ("Examiner / Valider", "btn-outline-primary"),
-                        StatutPrevision.ValideeResponsableFinancier => ("Examiner / Valider", "btn-outline-warning"),
-                        StatutPrevision.ValideeAdministrateur => ("Examiner / Exécuter", "btn-success"),
-                        _ => ("Détails", "btn-light")
-                    };
-                }
-                @if (p.EstModifiable && peutDecider)
-                {
-                    <a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
-                }
-                <a asp-action="Details" asp-route-id="@p.Id" class="btn btn-sm @couleur">
-                    <i class="fa-solid fa-eye me-1"></i>@libelle
-                </a>
-            </td>
-        </tr>
+<div class="tab-pane fade" id="onglet-plan" role="tabpanel">
+    @if (suiviPlan.Any())
+    {
+        <partial name="_SuiviPlan" model="suiviPlan" />
     }
-    </tbody>
-</table>
 </div>
+</div>
+
 @section Scripts {
 <script>
+  // L'onglet choisi est gardé dans l'adresse : un rechargement y revient.
+  (function(){
+    var h = location.hash;
+    if (h && document.querySelector('[data-bs-target="' + h + '"]'))
+      bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="' + h + '"]')).show();
+    document.querySelectorAll('[data-bs-toggle="tab"]').forEach(function(b){
+      b.addEventListener('shown.bs.tab', function(){ history.replaceState(null, '', b.dataset.bsTarget); });
+    });
+  })();
   document.querySelectorAll('.js-confirm').forEach(f=>{
     f.addEventListener('submit',e=>{
       e.preventDefault();

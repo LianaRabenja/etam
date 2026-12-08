@@ -61,6 +61,7 @@ public class PrevisionLigneConfiguration : IEntityTypeConfiguration<PrevisionLig
         b.Property(x => x.TypeBudget).HasConversion<int>();
         b.Property(x => x.Quantite).HasColumnType("numeric(18,3)");
         b.Property(x => x.PrixUnitaireEstime).HasColumnType("numeric(18,2)");
+        b.Property(x => x.Unite).HasMaxLength(20);
         b.Property(x => x.Observation).HasMaxLength(500);
 
         b.HasOne(x => x.PrevisionJournaliere).WithMany(p => p.Lignes)

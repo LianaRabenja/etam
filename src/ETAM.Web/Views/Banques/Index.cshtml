@@ -1,10 +1,11 @@
 @model List<ETAM.Domain.Entities.CompteBancaire>
+@using ETAM.Web.Helpers
 @{
     ViewData["Title"] = "Comptes bancaires";
     var enAttente = ViewBag.TransfertsEnAttente as List<ETAM.Domain.Entities.MouvementBancaire> ?? new();
 }
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <p class="text-muted mb-0">Trésorerie disponible : <strong>@Model.Sum(c => c.Solde).ToString("N0") Ar</strong></p>
+    <p class="text-muted mb-0">Trésorerie disponible : <strong>@User.Montant(Model.Sum(c => c.Solde))</strong></p>
     <div>
         @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant"))
         {
@@ -32,7 +33,7 @@
                 <tr>
                     <td>@t.CompteBancaire?.Banque — @t.CompteBancaire?.Nom</td>
                     <td class="small text-muted">@t.DemandePar</td>
-                    <td class="text-end fw-semibold">@t.Montant.ToString("N0") Ar</td>
+                    <td class="text-end fw-semibold">@User.Montant(t.Montant)</td>
                     <td class="text-end">
                         @if (User.IsInRole("Administrateur"))
                         {
@@ -69,7 +70,7 @@
                 <i class="fa-solid fa-building-columns text-primary" style="font-size:1.5rem"></i>
             </div>
             <div class="my-3"><small class="text-muted">Solde</small>
-                <div class="fw-bold" style="font-size:1.4rem">@c.Solde.ToString("N0") @c.Devise</div></div>
+                <div class="fw-bold" style="font-size:1.4rem">@User.Montant(c.Solde, " " + c.Devise)</div></div>
             <small class="text-muted d-block mb-3">@c.Numero</small>
             <a asp-action="Details" asp-route-id="@c.Id" class="btn btn-sm btn-light">Mouvements</a>
             @if (User.IsInRole("Administrateur"))

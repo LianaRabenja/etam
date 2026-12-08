@@ -1,0 +1,29 @@
+@model ETAM.Domain.Entities.MouvementMateriau
+@{ ViewData["Title"] = $"Corriger un mouvement — {Model.Materiau?.Designation}"; }
+<div class="etam-card p-4" style="max-width:640px">
+<form asp-action="ModifierMouvement" asp-route-id="@Model.Id" method="post">
+    @Html.AntiForgeryToken()
+    <p class="text-muted small">
+        Article : <strong>@Model.Materiau?.Designation</strong> (@Model.Materiau?.Unite).
+        Après correction, les soldes de toute la fiche sont recalculés. La correction est refusée
+        si le stock devient négatif. L'ancienne et la nouvelle valeur sont gardées dans le journal d'audit.
+    </p>
+    <div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Date</label>
+            <input name="dateMouvement" type="date" class="form-control" value="@Model.DateMouvement.ToString("yyyy-MM-dd")" required /></div>
+        <div class="col-md-4"><label class="form-label">Entrée</label>
+            <input name="quantiteEntree" type="number" step="0.001" min="0" class="form-control text-end"
+                   value="@Model.QuantiteEntree.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></div>
+        <div class="col-md-4"><label class="form-label">Sortie</label>
+            <input name="quantiteSortie" type="number" step="0.001" min="0" class="form-control text-end"
+                   value="@Model.QuantiteSortie.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></div>
+        <div class="col-12"><label class="form-label">Motif</label>
+            <input name="motif" class="form-control" maxlength="100" value="@Model.Motif" required
+                   placeholder="Ex : erreur de saisie, 12 sacs et non 21" /></div>
+    </div>
+    <div class="mt-4">
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i> Enregistrer la correction</button>
+        <a asp-action="DetailsFiche" asp-route-id="@Model.MateriauxId" class="btn btn-light">Annuler</a>
+    </div>
+</form>
+</div>

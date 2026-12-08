@@ -10,6 +10,13 @@ public class PrevisionGlobaleCreateDto
 
 public class PrevisionGlobaleLigneCreateDto
 {
+    /// <summary>
+    /// Ligne existante (modification). Vide pour une ligne ajoutée. Garder l'identifiant
+    /// permet de modifier une ligne SANS casser le lien avec les prévisions réelles qui
+    /// l'ont déjà consommée.
+    /// </summary>
+    public long? Id { get; set; }
+
     public string Rubrique { get; set; } = null!;
     public string Designation { get; set; } = null!;
     public string? Unite { get; set; }

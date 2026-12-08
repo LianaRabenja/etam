@@ -34,6 +34,11 @@
             <td><span class="badge badge-statut @badge">@p.Statut</span></td>
             <td class="text-end fw-semibold">@p.Total.ToString("N0")</td>
             <td class="text-end">
+                @if ((p.EstModifiable && (User.IsInRole("Administrateur") || User.IsInRole("Correspondant")))
+                     || (User.IsInRole("Administrateur") && (p.Statut == StatutPrevisionGlobale.ValideeAdministrateur || p.Statut == StatutPrevisionGlobale.MiseEnBanque)))
+                {
+                    <a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
+                }
                 <a asp-action="Details" asp-route-id="@p.Id" class="btn btn-sm btn-primary"><i class="fa-solid fa-eye me-1"></i> Détail</a>
             </td>
         </tr>

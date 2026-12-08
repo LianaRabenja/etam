@@ -28,8 +28,13 @@
                 var dispoFlechage = cpt.Solde - dejaFleche;
                 if (dispoFlechage < 0) { dispoFlechage = 0m; }
                 <option value="@cpt.ChantierId" selected="@(preselect == cpt.ChantierId)">
-                    @cpt.Chantier?.Nom — à flécher : @dispoFlechage.ToString("N0") Ar
-                    (en banque @cpt.Solde.ToString("N0") Ar, déjà réservé @dejaFleche.ToString("N0") Ar)
+                    @cpt.Chantier?.Nom
+                    @* Soldes et réserves : réservés à l'Administrateur. *@
+                    @if (ETAM.Web.Helpers.Confidentialite.VoitMontants(User))
+                    {
+                        <text>— à flécher : @dispoFlechage.ToString("N0") Ar
+                        (en banque @cpt.Solde.ToString("N0") Ar, déjà réservé @dejaFleche.ToString("N0") Ar)</text>
+                    }
                 </option>
             }
         </select>

@@ -1,0 +1,38 @@
+@model ETAM.Domain.Entities.Materiau
+@{ ViewData["Title"] = $"Modifier — {Model.Designation}"; }
+<div class="etam-card p-4" style="max-width:760px">
+<form asp-action="Edit" asp-route-id="@Model.Id" method="post">
+    <div asp-validation-summary="All" class="text-danger small"></div>
+    <p class="text-muted small">
+        Chantier : <strong>@Model.Chantier?.Nom</strong>.
+        Les quantités reçues et utilisées viennent des mouvements : pour les corriger,
+        utilisez le bouton <em>Modifier</em> sur la ligne concernée de la fiche.
+        Chaque modification est enregistrée dans le journal d'audit à votre nom.
+    </p>
+    <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Catégorie</label>
+            <input asp-for="Categorie" class="form-control" required /></div>
+        <div class="col-md-6"><label class="form-label">Localité</label>
+            <input asp-for="Localite" class="form-control" placeholder="Centre, Église..." /></div>
+        <div class="col-md-8"><label class="form-label">Désignation</label>
+            <input asp-for="Designation" class="form-control" required /></div>
+        <div class="col-md-4"><label class="form-label">Unité</label>
+            <input asp-for="Unite" class="form-control" placeholder="sac, ml, m3..." required /></div>
+        <div class="col-md-4"><label class="form-label">Besoin ou objectif (total)</label>
+            <input asp-for="Besoin" type="number" step="0.001" min="0" class="form-control" /></div>
+        <div class="col-md-4"><label class="form-label">Seuil minimal</label>
+            <input asp-for="SeuilMinimal" type="number" step="0.001" min="0" class="form-control" /></div>
+        <div class="col-md-4"><label class="form-label">Prix unitaire (Ar)</label>
+            <input asp-for="PrixUnitaire" type="number" step="0.01" min="0" class="form-control" /></div>
+    </div>
+    <div class="row g-3 mt-1 small text-muted">
+        <div class="col-md-4">Reçu : <strong>@Model.QuantiteRecue.ToString("#,0.###") @Model.Unite</strong></div>
+        <div class="col-md-4">Utilisé : <strong>@Model.QuantiteUtilisee.ToString("#,0.###") @Model.Unite</strong></div>
+        <div class="col-md-4">Stock : <strong>@Model.StockDisponible.ToString("#,0.###") @Model.Unite</strong></div>
+    </div>
+    <div class="mt-4">
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i> Enregistrer</button>
+        <a asp-action="DetailsFiche" asp-route-id="@Model.Id" class="btn btn-light">Annuler</a>
+    </div>
+</form>
+</div>

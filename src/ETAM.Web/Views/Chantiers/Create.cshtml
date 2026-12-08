@@ -1,5 +1,8 @@
 @model ETAM.Application.DTOs.ChantierCreateDto
+@using ETAM.Web.Helpers
 @{
+    // Marché, budget du projet, bénéfice et versement : saisis par l'Administrateur seul.
+    var voitMontants = User.VoitMontants();
     ViewData["Title"] = "Nouveau chantier";
     var banques = ViewBag.Banques as List<ETAM.Domain.Entities.Banque> ?? new();
 }
@@ -28,6 +31,18 @@
             <span asp-validation-for="DateFin" class="text-danger small"></span></div>
         <div class="col-md-4"><label class="form-label">Statut</label>
             <select asp-for="Statut" asp-items="Html.GetEnumSelectList<StatutChantier>()" class="form-select"></select></div>
+        @if (!voitMontants)
+        {
+            <div class="col-12">
+                <div class="alert alert-info small mb-0">
+                    <i class="fa-solid fa-lock me-1"></i>
+                    Le montant du marché, le budget du projet et la somme versée en banque sont saisis par
+                    l'Administrateur, depuis « Modifier » sur la fiche du chantier.
+                </div>
+            </div>
+        }
+        @if (voitMontants)
+        {
         <div class="col-12"><hr class="my-1" /><h6 class="fw-bold mb-0">Marché</h6>
             <small class="text-muted">Saisissez le marché et ce que le chantier a le droit de dépenser. Le bénéfice s'en déduit.</small></div>
         <div class="col-md-4"><label class="form-label">Montant du marché (Ar)</label>
@@ -50,6 +65,7 @@
        placeholder="Ex : 700,000" />
             <small class="text-muted">Ce que couvrira la prévision globale.</small>
             <span asp-validation-for="BudgetProjet" class="text-danger small"></span></div>
+        }
 
         <div class="col-12"><hr class="my-1" /><h6 class="fw-bold mb-0">Compte bancaire du chantier</h6>
             <small class="text-muted">Ce compte est créé automatiquement avec le chantier. La somme indiquée y entre à l'ouverture.</small></div>
@@ -72,6 +88,8 @@
         <div class="col-md-4"><label class="form-label">Numéro de compte</label>
             <input asp-for="NumeroCompte" id="inNumero" class="form-control" placeholder="ex : 00012 345678 90" />
             <span asp-validation-for="NumeroCompte" class="text-danger small"></span></div>
+        @if (voitMontants)
+        {
         <div class="col-md-4"><label class="form-label">Somme perçue (Ar)</label>
             <input asp-for="MontantEnBanque"
        id="inEnBanque"
@@ -81,6 +99,7 @@
        placeholder="Ex : 700,000" />
             <small class="text-muted">Par défaut le montant du marché — corrigez si le versement est différent.</small>
             <span asp-validation-for="MontantEnBanque" class="text-danger small"></span></div>
+        }
         <div class="col-12"><label class="form-label">Observation</label>
             <textarea asp-for="Observation" class="form-control" rows="2"></textarea></div>
     </div>
@@ -125,7 +144,8 @@
         banque.value = m.value;
     }
 }
-    m.addEventListener('input', maj); bp.addEventListener('input', maj); maj();
+    // Champs absents pour le Correspondant : les montants sont saisis par l'Administrateur.
+    if (m && bp) { m.addEventListener('input', maj); bp.addEventListener('input', maj); maj(); }
     // Numero de compte propose a partir du code chantier, modifiable.
     if (code && numero) {
       code.addEventListener('input', function(){

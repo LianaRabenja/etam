@@ -1,9 +1,25 @@
 @model ETAM.Application.DTOs.PrevisionGlobaleCreateDto
+@using ETAM.Web.Helpers
 @{
+    // Le budget du projet (marché − bénéfice) n'est montré qu'à l'Administrateur.
+    var voitMontants = User.VoitMontants();
     var estEdition = ViewBag.PrevId != null;
     ViewData["Title"] = estEdition ? "Modifier la prévision globale" : "Nouvelle prévision globale";
     var chantiers = ViewBag.Chantiers as IEnumerable<ETAM.Domain.Entities.Chantier> ?? Enumerable.Empty<ETAM.Domain.Entities.Chantier>();
     var rubriques = ViewBag.Rubriques as IEnumerable<string> ?? Enumerable.Empty<string>();
+    var planValide = ViewBag.PlanValide as bool? ?? false;
+    var pris = ViewBag.PrisParLigne as Dictionary<long, ETAM.Domain.Suivi.PosteSuivi>
+               ?? new Dictionary<long, ETAM.Domain.Suivi.PosteSuivi>();
+}
+
+@if (planValide)
+{
+    <div class="alert alert-warning">
+        <i class="fa-solid fa-triangle-exclamation me-1"></i>
+        <strong>Ce plan est déjà validé.</strong> Vos modifications s'appliquent tout de suite au suivi des
+        prévisions, et chaque changement (avant → après) est enregistré dans le journal d'audit à votre nom.
+        Une ligne déjà utilisée par des prévisions ne peut pas être supprimée : modifiez sa quantité ou son prix.
+    </div>
 }
 
 <div class="etam-card p-4">
@@ -13,18 +29,26 @@
 
     <div class="row g-3 mb-3">
         <div class="col-md-5"><label class="form-label">Chantier <span class="text-danger">*</span></label>
-            <select asp-for="ChantierId" id="selChantier" class="form-select" required>
+            @if (planValide)
+            {
+                @* Le chantier d'un plan validé ne change plus : les prévisions déjà faites y sont rattachées. *@
+                <input type="hidden" name="ChantierId" value="@Model.ChantierId" />
+            }
+            <select asp-for="ChantierId" id="selChantier" class="form-select" required disabled="@planValide">
                 <option value="">-- choisir --</option>
                 @foreach (var c in chantiers)
                 {
                     <option value="@c.Id"
-                            data-budget="@c.BudgetProjet.ToString(System.Globalization.CultureInfo.InvariantCulture)">
+                            data-budget="@(voitMontants ? c.BudgetProjet.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0")">
                         @c.Nom (@c.Code)
                     </option>
                 }
             </select>
-            <small class="text-muted">Budget projet à couvrir : <strong id="budgetProjet">—</strong> Ar
-                <span class="text-muted">(marché − bénéfice)</span></small></div>
+            @if (voitMontants)
+            {
+                <small class="text-muted">Budget projet à couvrir : <strong id="budgetProjet">—</strong> Ar
+                    <span class="text-muted">(marché − bénéfice)</span></small>
+            }</div>
         <div class="col-md-3"><label class="form-label">Date</label>
             <input asp-for="DateCreation" type="date" class="form-control" /></div>
         <div class="col-md-4"><label class="form-label">Observation</label>
@@ -45,10 +69,13 @@
                 <th colspan="5" class="text-end">Total général</th>
                 <th class="text-end" id="totalGeneral">0</th><th></th>
             </tr>
-            <tr>
-                <th colspan="5" class="text-end fw-normal text-muted">Écart avec le budget projet</th>
-                <th class="text-end" id="ecart">—</th><th></th>
-            </tr>
+            @if (voitMontants)
+            {
+                <tr>
+                    <th colspan="5" class="text-end fw-normal text-muted">Écart avec le budget projet</th>
+                    <th class="text-end" id="ecart">—</th><th></th>
+                </tr>
+            }
         </tfoot>
     </table>
     <button type="button" class="btn btn-sm btn-light" id="btnAdd"><i class="fa-solid fa-plus me-1"></i> Ajouter une ligne</button>
@@ -60,14 +87,17 @@
 </form>
 </div>
 
-<datalist id="listeRubriques">
-    @foreach (var r in rubriques) { <option value="@r"></option> }
-</datalist>
+@* Les six rubriques officielles, communes au plan et à la prévision réelle. *@
+<script id="rubriquesData" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(rubriques))
+</script>
 
 @* Lignes existantes (mode édition) sérialisées pour ré-affichage. *@
 <script id="lignesData" type="application/json">
     @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Lignes.Select(l => new {
-        l.Rubrique, l.Designation, l.Unite, l.Quantite, l.PrixUnitaire })))
+        l.Id, l.Rubrique, l.Designation, l.Unite, l.Quantite, l.PrixUnitaire,
+        Pris = l.Id is long id && pris.TryGetValue(id, out var ps) ? ps.Consomme : 0m,
+        QtePrise = l.Id is long id2 && pris.TryGetValue(id2, out var ps2) ? ps2.QuantiteConsommee : 0m })))
 </script>
 
 @section Scripts {
@@ -75,21 +105,49 @@
 <script>
   let i = 0;
   const inv = v => (v===null||v===undefined) ? '' : String(v);
+  const esc = v => inv(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const RUBS = JSON.parse(document.getElementById('rubriquesData').textContent.trim() || '[]');
+  const normR = t => inv(t).toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+
+  // Liste fixe des rubriques ; une ancienne rubrique libre reste affichée telle quelle.
+  function optionsRubriques(valeur){
+    let html = '<option value="">-- rubrique --</option>';
+    RUBS.forEach(r => { html += `<option value="${esc(r)}"${normR(r)===normR(valeur)?' selected':''}>${esc(r)}</option>`; });
+    if (valeur && !RUBS.some(r => normR(r)===normR(valeur)))
+      html += `<option value="${esc(valeur)}" selected>${esc(valeur)} (ancienne)</option>`;
+    return html;
+  }
   function fmt(v){ return new Intl.NumberFormat('fr-FR').format(Math.round(v||0)); }
+  function fmtQ(v){ return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(v||0); }
 
   function row(d){
     d = d || {};
     const r = `<tr>
-      <td><input name="Lignes[${i}].Rubrique" list="listeRubriques" class="form-control form-control-sm" value="${inv(d.Rubrique)}" required></td>
-      <td><input name="Lignes[${i}].Designation" class="form-control form-control-sm" value="${inv(d.Designation)}" required></td>
-      <td><input name="Lignes[${i}].Unite" class="form-control form-control-sm" value="${inv(d.Unite)}" placeholder="t, m³..."></td>
+      <td><select name="Lignes[${i}].Rubrique" class="form-select form-select-sm" required>${optionsRubriques(d.Rubrique)}</select></td>
+      <td><input name="Lignes[${i}].Designation" class="form-control form-control-sm" value="${esc(d.Designation)}" required>
+          ${d.Id ? `<input type="hidden" name="Lignes[${i}].Id" value="${d.Id}">` : ''}
+          ${d.Pris > 0 ? `<div class="small text-muted mt-1 js-pris" data-qte="${d.QtePrise}">Déjà pris par les prévisions : ${fmtQ(d.QtePrise)} ${esc(d.Unite)}</div>` : ''}</td>
+      <td><input name="Lignes[${i}].Unite" class="form-control form-control-sm" value="${esc(d.Unite)}" placeholder="t, m³..."></td>
       <td><input name="Lignes[${i}].Quantite" type="number" step="0.001" min="0" class="form-control form-control-sm js-q text-end" value="${inv(d.Quantite)||0}"></td>
       <td><input name="Lignes[${i}].PrixUnitaire" type="number" step="0.01" min="0" class="form-control form-control-sm js-p text-end" value="${inv(d.PrixUnitaire)||0}"></td>
       <td class="text-end fw-semibold js-total">0</td>
-      <td><button type="button" class="btn btn-sm btn-outline-danger js-del"><i class="fa-solid fa-trash"></i></button></td>
+      <td>${d.Pris > 0
+          ? `<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Déjà utilisée par des prévisions : suppression impossible"><i class="fa-solid fa-lock"></i></button>`
+          : `<button type="button" class="btn btn-sm btn-outline-danger js-del"><i class="fa-solid fa-trash"></i></button>`}</td>
     </tr>`;
-    document.querySelector('#tbl tbody').insertAdjacentHTML('beforeend', r); i++;
+    document.querySelector('#tbl tbody').insertAdjacentHTML('beforeend', r);
+    renumeroter();
     recalc();
+  }
+
+  // Les champs doivent s'appeler Lignes[0], Lignes[1]... sans trou : ASP.NET s'arrête
+  // au premier numéro manquant, et une ligne supprimée au milieu faisait perdre la suite.
+  function renumeroter(){
+    const lignes = document.querySelectorAll('#tbl tbody tr');
+    lignes.forEach((tr, n) => tr.querySelectorAll('[name^="Lignes["]').forEach(el => {
+      el.name = el.name.replace(/^Lignes\[\d+\]/, 'Lignes[' + n + ']');
+    }));
+    i = lignes.length;
   }
 
   function budgetProjet(){
@@ -105,6 +163,13 @@
       const p = parseFloat(tr.querySelector('.js-p')?.value)||0;
       const t = q*p; g += t;
       tr.querySelector('.js-total').textContent = fmt(t);
+      // Une quantité ramenée sous ce qui a déjà été pris laisse un reste négatif.
+      const pris = tr.querySelector('.js-pris');
+      if (pris) {
+        const dejaPris = parseFloat(pris.dataset.qte) || 0;
+        pris.classList.toggle('text-danger', q < dejaPris);
+        pris.classList.toggle('text-muted', q >= dejaPris);
+      }
     });
     document.getElementById('totalGeneral').textContent = fmt(g);
 
@@ -125,7 +190,7 @@
 
   document.getElementById('btnAdd').addEventListener('click', ()=>row());
   document.getElementById('selChantier')?.addEventListener('change', recalc);
-  document.addEventListener('click', e=>{ if(e.target.closest('.js-del')){ e.target.closest('tr').remove(); recalc(); } });
+  document.addEventListener('click', e=>{ if(e.target.closest('.js-del')){ e.target.closest('tr').remove(); renumeroter(); recalc(); } });
   document.addEventListener('input', e=>{ if(e.target.classList.contains('js-q')||e.target.classList.contains('js-p')) recalc(); });
 
   // Chargement initial : lignes existantes (édition) ou une ligne vide (création).

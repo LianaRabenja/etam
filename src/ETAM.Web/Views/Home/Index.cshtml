@@ -1,5 +1,9 @@
 @model ETAM.Application.DTOs.DashboardDto
-@{ ViewData["Title"] = "Tableau de bord"; }
+@using ETAM.Web.Helpers
+@{ ViewData["Title"] = "Tableau de bord";
+   // Montants réservés à l'Administrateur : le Correspondant ne voit que des compteurs
+   // et des pourcentages. Le modèle lui arrive déjà sans montants (HomeController).
+   var voitMontants = User.VoitMontants(); }
 
 <div class="kpi-grid mb-4">
 @*
@@ -14,11 +18,13 @@
 *@
     <div class="kpi">
         <div class="kpi-icon bg-green"><i class="fa-solid fa-boxes-stacked"></i></div>
-        <div class="kpi-label">Budget Matériel restant</div>
-        <div class="kpi-value">@Model.BudgetMaterielRestant.ToString("N0") Ar</div>
+        <div class="kpi-label">Budget Matériel @(voitMontants ? "restant" : "consommé")</div>
+        <div class="kpi-value">@(voitMontants ? Model.BudgetMaterielRestant.ToString("N0") + " Ar" : Model.BudgetMaterielConsommePct + " %")</div>
         <div class="etam-progress"><span style="width:@Model.BudgetMaterielConsommePct%"></span></div>
         <div class="kpi-sub">@Model.BudgetMaterielConsommePct% consommé</div>
     </div>
+    @if (voitMontants)
+    {
     <div class="kpi">
         <div class="kpi-icon bg-amber"><i class="fa-solid fa-receipt"></i></div>
         <div class="kpi-label">Dépenses du mois</div>
@@ -31,6 +37,7 @@
         <div class="kpi-value">@Model.ValeurTotaleMateriaux.ToString("N0") Ar</div>
         <div class="kpi-sub">Stock restant valorisé</div>
     </div>
+    }
     <div class="kpi">
         <div class="kpi-icon bg-slate"><i class="fa-solid fa-helmet-safety"></i></div>
         <div class="kpi-label">Chantiers</div>
@@ -43,6 +50,8 @@
         <div class="kpi-value">@Model.NombreAlertes</div>
         <div class="kpi-sub">Validations en attente : @Model.ValidationsEnAttente</div>
     </div>
+    @if (voitMontants)
+    {
     <div class="kpi">
         <div class="kpi-icon bg-green"><i class="fa-solid fa-building-columns"></i></div>
         <div class="kpi-label">Trésorerie (banques)</div>
@@ -55,9 +64,12 @@
         <div class="kpi-value">@Model.TotalDettes.ToString("N0") Ar</div>
         <div class="kpi-sub">Restant dû</div>
     </div>
+    }
 </div>
 
 <div class="row g-4">
+    @if (voitMontants)
+    {
     <div class="col-lg-7">
         <div class="etam-card p-4 h-100">
             <h6 class="fw-bold mb-3">Dépenses mensuelles</h6>
@@ -76,6 +88,7 @@
             <canvas id="chartTopMat" height="140"></canvas>
         </div>
     </div>
+    }
     <div class="col-lg-6">
         <div class="etam-card p-4 h-100">
             <h6 class="fw-bold mb-3">Budgets — consommation globale</h6>
@@ -87,6 +100,7 @@
 @section Scripts {
 <script>
   const fmt = v => new Intl.NumberFormat('fr-FR').format(v) + ' Ar';
+  if (document.getElementById('chartDepenses')) {
   new Chart(document.getElementById('chartDepenses'),{
     type:'line',
     data:{ labels:@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.MoisLabels)),
@@ -108,6 +122,7 @@
         backgroundColor:['#2563eb','#0ea5e9','#059669','#d97706','#7c3aed','#dc2626','#475569','#f59e0b'] }]},
     options:{ plugins:{legend:{position:'right'}} }
   });
+  }
   new Chart(document.getElementById('chartBudgets'),{
     type:'bar',
     data:{ labels:['Budget Comptes','Budget Matériel'],

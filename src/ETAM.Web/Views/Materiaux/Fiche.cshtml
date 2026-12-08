@@ -68,6 +68,10 @@ else
                 <a asp-action="DetailsFiche" asp-route-id="@m.Id" class="btn btn-sm btn-outline-primary">
                     <i class="fa-solid fa-list me-1"></i> Détails
                 </a>
+                @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Chef de chantier"))
+                {
+                    <a asp-action="Edit" asp-route-id="@m.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
+                }
             </td>
         </tr>
     }

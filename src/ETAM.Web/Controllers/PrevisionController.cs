@@ -1,5 +1,6 @@
 using ETAM.Application.DTOs;
 using ETAM.Application.Interfaces;
+using ETAM.Domain.Common;
 using ETAM.Domain.Entities;
 using ETAM.Domain.Enums;
 using ETAM.Domain.Interfaces;
@@ -89,6 +90,9 @@ public class PrevisionController : Controller
             .ToListAsync(ct);
 
         await PreparerCumulsAsync(filtre, ct);
+
+        // Prévu / pris / reste de chaque article du plan, rubrique par rubrique.
+        ViewBag.SuiviPlan = await SuiviPlanProjet.ChargerAsync(_uow, filtre, ct: ct);
         return View(previsions);
     }
 
@@ -242,8 +246,8 @@ public class PrevisionController : Controller
         // Quand la clôture part de la vue d'ensemble, on y revient : on enchaîne
         // souvent plusieurs chantiers le même soir.
         return ensemble
-            ? RedirectToAction(nameof(Index))
-            : RedirectToAction(nameof(Index), new { chantierId });
+            ? RedirectToAction(nameof(Index), null, null, "onglet-periodes")
+            : RedirectToAction(nameof(Index), null, new { chantierId }, "onglet-periodes");
     }
 
     public async Task<IActionResult> Details(long id, CancellationToken ct)
@@ -359,47 +363,22 @@ public class PrevisionController : Controller
     }
 
     /// <summary>
-    /// Charge les postes des prévisions globales actives (toutes chantiers confondus),
-    /// avec l'enveloppe prévue, le montant déjà consommé et le reste. La vue filtre
-    /// ensuite selon le chantier choisi.
+    /// Charge les postes des plans de projet actifs (tous chantiers confondus), avec
+    /// l'enveloppe prévue, le montant déjà pris et le reste, ainsi que le reste par
+    /// rubrique. La vue filtre ensuite selon le chantier choisi et affiche le reste
+    /// en rouge sous chaque ligne.
     /// </summary>
-    private async Task ChargerPostesGlobauxAsync(CancellationToken ct)
+    /// <param name="exclurePrevisionId">Prévision en cours de modification, à ne pas compter deux fois.</param>
+    private async Task ChargerPostesGlobauxAsync(CancellationToken ct, long? exclurePrevisionId = null)
     {
-        var lignes = await _uow.PrevisionsGlobalesLignes.Query().AsNoTracking()
-            .Include(l => l.PrevisionGlobale)
-            .Where(l => l.PrevisionGlobale.Statut == StatutPrevisionGlobale.ValideeAdministrateur
-                     || l.PrevisionGlobale.Statut == StatutPrevisionGlobale.MiseEnBanque)
-            .ToListAsync(ct);
-
-        var ids = lignes.Select(l => l.Id).ToList();
-
-        // Consommé = somme des lignes de prévisions engagées, rattachées à ce poste.
-        var consomme = ids.Count == 0
-            ? new Dictionary<long, decimal>()
-            : await _uow.PrevisionLignes.Query().AsNoTracking()
-                .Where(pl => pl.PrevisionGlobaleLigneId != null
-                          && ids.Contains(pl.PrevisionGlobaleLigneId.Value)
-                          && (pl.PrevisionJournaliere.Statut == StatutPrevision.ValideeAdministrateur
-                           || pl.PrevisionJournaliere.Statut == StatutPrevision.Executee
-                           || pl.PrevisionJournaliere.Statut == StatutPrevision.RapportSoumis
-                           || pl.PrevisionJournaliere.Statut == StatutPrevision.Cloturee))
-                .GroupBy(pl => pl.PrevisionGlobaleLigneId!.Value)
-                .Select(g => new { Id = g.Key, Total = g.Sum(x => x.Quantite * x.PrixUnitaireEstime) })
-                .ToDictionaryAsync(x => x.Id, x => x.Total, ct);
-
-        ViewBag.PostesGlobaux = lignes
-            .Select(l => new ETAM.Application.DTOs.PosteGlobalDto
-            {
-                Id = l.Id,
-                ChantierId = l.PrevisionGlobale.ChantierId,
-                Rubrique = l.Rubrique,
-                Designation = l.Designation,
-                Enveloppe = l.Quantite * l.PrixUnitaire,
-                Consomme = consomme.TryGetValue(l.Id, out var c) ? c : 0m
-            })
-            .OrderBy(p => p.Rubrique).ThenBy(p => p.Designation)
-            .ToList();
+        var plans = await SuiviPlanProjet.ChargerAsync(_uow, null, exclurePrevisionId, ct);
+        ViewBag.PostesGlobaux = SuiviPlanProjet.Postes(plans);
+        ViewBag.RubriquesReste = SuiviPlanProjet.Rubriques(plans);
     }
+
+    /// <summary>Rattache chaque ligne à son article du plan du projet (voir SuiviPlanProjet).</summary>
+    private Task RattacherPostesAsync(PrevisionCreateDto dto, CancellationToken ct) =>
+        SuiviPlanProjet.RattacherAsync(_uow, dto.ChantierId, dto.Lignes, ct);
 
     /// <summary>
     /// Détermine, CHANTIER PAR CHANTIER, ceux qui sont bloqués : une prévision déjà exécutée
@@ -469,6 +448,7 @@ public class PrevisionController : Controller
             return View(dto);
         }
         await AppliquerPrixCatalogueAsync(dto, ct);
+        await RattacherPostesAsync(dto, ct);
 
         // Les montants se contrôlent APRÈS le catalogue : une ligne peut très bien
         // arriver sans prix et le recevoir du catalogue juste au-dessus.
@@ -556,13 +536,15 @@ public class PrevisionController : Controller
             new("Montant (Ar)", p => p.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
         };
 
+        var total = data.Sum(p => p.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime));
+        var ligneTotal = ExportService.Total(cols, "Montant (Ar)", total, $"TOTAL ({data.Count} prévisions)");
+
         if (format == "excel")
-            return File(ExportService.Excel("Previsions", data, cols),
+            return File(ExportService.Excel("Previsions", data, cols, ligneTotal),
                 ExportService.MimeExcel, ExportService.NomFichier("Previsions", "xlsx"));
 
-        var total = data.Sum(p => p.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime));
         return File(ExportService.Pdf("Prévisions journalières", "Toutes les prévisions", data, cols,
-                $"{data.Count} prévision(s) · Total : {total:N0} Ar"),
+                $"{data.Count} prévision(s) · Total : {total:N0} Ar", total: ligneTotal),
             ExportService.MimePdf, ExportService.NomFichier("Previsions", "pdf"));
     }
 
@@ -571,29 +553,33 @@ public class PrevisionController : Controller
     {
         var p = await _uow.Previsions.Query().AsNoTracking()
             .Include(x => x.Chantier)
-            .Include(x => x.Lignes).ThenInclude(l => l.PrevisionGlobaleLigne)
+            .Include(x => x.Lignes)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return NotFound();
 
-        // Le rattachement au poste du plan de projet et le reste d'enveloppe ne sont plus
-        // exposés : ils sont masqués dans l'application, ils n'ont plus leur place à l'export.
+        // Même présentation que la fiche du plan du projet : un bloc par rubrique.
         var cols = new List<ColonneExport<PrevisionLigne>>
         {
-            new("Désignation", l => l.Designation),
-            new("Budget",      l => l.TypeBudget.ToString()),
-            new("Quantité",    l => l.Quantite.ToString("N2"), true),
-            new("Prix unit.",  l => l.PrixUnitaireEstime.ToString("N0"), true),
-            new("Total",       l => (l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
+            new("Désignation",   l => l.Designation),
+            new("Unité",         l => l.Unite ?? ""),
+            new("Quantité",      l => l.Quantite.ToString("#,0.###"), true),
+            new("Prix unitaire", l => l.PrixUnitaireEstime.ToString("N0"), true),
+            new("Total",         l => (l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
         };
+        var lignes = p.Lignes.OrderBy(l => l.Id).ToList();
+        var titre = $"Prévision {p.Reference}";
+        var sousTitre = $"{p.Chantier?.Nom} · {p.DatePrevision:dd/MM/yyyy} · Statut : {p.Statut}";
 
         var nom = $"Prevision_{p.Reference}".Replace(' ', '_');
         if (format == "excel")
-            return File(ExportService.Excel(p.Reference, p.Lignes, cols),
+            return File(ExportService.ExcelParRubrique(p.Reference, titre, sousTitre, lignes,
+                    l => l.Categorie, l => l.Quantite * l.PrixUnitaireEstime, cols, "Total de la prévision",
+                    ETAM.Domain.Common.RubriquesPrevision.Ordre, p.Observation),
                 ExportService.MimeExcel, ExportService.NomFichier(nom, "xlsx"));
 
-        var sousTitre = $"{p.Chantier?.Nom} · {p.DatePrevision:dd/MM/yyyy} · Statut : {p.Statut}";
-        return File(ExportService.Pdf($"Prévision {p.Reference}", sousTitre, p.Lignes, cols,
-                $"Total : {p.Total:N0} Ar"),
+        return File(ExportService.PdfParRubrique(titre, sousTitre, lignes,
+                l => l.Categorie, l => l.Quantite * l.PrixUnitaireEstime, cols, "Total de la prévision",
+                ETAM.Domain.Common.RubriquesPrevision.Ordre, p.Observation),
             ExportService.MimePdf, ExportService.NomFichier(nom, "pdf"));
     }
 
@@ -782,7 +768,7 @@ public class PrevisionController : Controller
         ViewBag.Chantiers = await _referenceData.ObtenirChantiersAsync(ct);
         await ChargerDettesAsync(ct);
         await ChargerCatalogueAsync(ct);
-        await ChargerPostesGlobauxAsync(ct);
+        await ChargerPostesGlobauxAsync(ct, id);
         ViewBag.PrevId = id;
         var dto = new PrevisionCreateDto
         {
@@ -791,7 +777,7 @@ public class PrevisionController : Controller
             Observation = p.Observation,
             Lignes = p.Lignes.Select(l => new PrevisionLigneCreateDto
             {
-                Designation = l.Designation, Categorie = l.Categorie, TypeBudget = l.TypeBudget,
+                Designation = l.Designation, Categorie = l.Categorie, Unite = l.Unite, TypeBudget = l.TypeBudget,
                 MateriauId = l.MateriauId, DetteFournisseurId = l.DetteFournisseurId,
                 PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 Quantite = l.Quantite, PrixUnitaireEstime = l.PrixUnitaireEstime, Observation = l.Observation
@@ -830,12 +816,13 @@ public class PrevisionController : Controller
             ViewBag.Chantiers = await _referenceData.ObtenirChantiersAsync(ct);
             await ChargerDettesAsync(ct);
             await ChargerCatalogueAsync(ct);
-            await ChargerPostesGlobauxAsync(ct);
+            await ChargerPostesGlobauxAsync(ct, id);
             ViewBag.PrevId = id;
             return View(dto);
         }
 
         await AppliquerPrixCatalogueAsync(dto, ct);
+        await RattacherPostesAsync(dto, ct);
 
         VerifierLignes(dto);
         if (!ModelState.IsValid)
@@ -843,7 +830,7 @@ public class PrevisionController : Controller
             ViewBag.Chantiers = await _referenceData.ObtenirChantiersAsync(ct);
             await ChargerDettesAsync(ct);
             await ChargerCatalogueAsync(ct);
-            await ChargerPostesGlobauxAsync(ct);
+            await ChargerPostesGlobauxAsync(ct, id);
             ViewBag.PrevId = id;
             return View(dto);
         }
@@ -856,7 +843,7 @@ public class PrevisionController : Controller
             _uow.PrevisionLignes.Remove(ancienne);
         p.Lignes = dto.Lignes.Select(l => new ETAM.Domain.Entities.PrevisionLigne
         {
-            Designation = l.Designation, Categorie = l.Categorie, TypeBudget = l.TypeBudget,
+            Designation = l.Designation, Categorie = l.Categorie, Unite = l.Unite, TypeBudget = l.TypeBudget,
             MateriauId = l.MateriauId, DetteFournisseurId = l.DetteFournisseurId,
             PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
             Quantite = l.Quantite, PrixUnitaireEstime = l.PrixUnitaireEstime, Observation = l.Observation
@@ -896,7 +883,21 @@ public class PrevisionController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Refuser(long id, string motif, CancellationToken ct)
-        => Retour(await _service.RefuserAsync(id, motif ?? "Non précisé", ct));
+    {
+        // Le Correspondant ne refuse plus une prévision qu'il a lui-même validée : elle
+        // est entre les mains de l'Administrateur. Contrôlé ici, pas seulement à l'écran.
+        if (!User.IsInRole("Administrateur"))
+        {
+            var statut = await _uow.Previsions.Query().AsNoTracking()
+                .Where(p => p.Id == id).Select(p => (StatutPrevision?)p.Statut).FirstOrDefaultAsync(ct);
+            if (statut is not (StatutPrevision.Brouillon or StatutPrevision.Soumise))
+            {
+                TempData["Error"] = "Cette prévision attend la décision de l'Administrateur : vous ne pouvez plus la refuser.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+        }
+        return Retour(await _service.RefuserAsync(id, motif ?? "Non précisé", ct));
+    }
 
     /// <summary>
     /// Supprime une prévision journalière. Réservé à l'Administrateur, et seulement
@@ -946,6 +947,22 @@ public class PrevisionController : Controller
                     }
                     _uow.MouvementsBancaires.Remove(retrait);
                 }
+            }
+
+            // 1 bis) Retirer du stock ce que l'exécution y avait fait entrer.
+            var motifEntree = ETAM.Application.Services.PrevisionService.MotifEntreeStock(reference);
+            var entrees = await _uow.MouvementsMateriau.Query()
+                .Where(m => m.Motif == motifEntree && m.QuantiteEntree > 0)
+                .ToListAsync(ct);
+            foreach (var e in entrees)
+            {
+                var mat = await _uow.Materiaux.GetByIdAsync(e.MateriauxId, ct);
+                if (mat is not null)
+                {
+                    mat.QuantiteRecue -= e.QuantiteEntree;
+                    _uow.Materiaux.Update(mat);
+                }
+                _uow.MouvementsMateriau.Remove(e);
             }
 
             // 2) Ne pas laisser la journée suivante pointer dans le vide.

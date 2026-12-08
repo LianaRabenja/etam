@@ -38,6 +38,7 @@ public class ApprovisionnementLigneConfiguration : IEntityTypeConfiguration<Appr
         b.Property(x => x.Quantite).HasColumnType("numeric(18,3)");
         b.Property(x => x.PrixUnitaireEstime).HasColumnType("numeric(18,2)");
         b.Property(x => x.Observation).HasMaxLength(500);
+        b.Property(x => x.Unite).HasMaxLength(20);
 
         b.HasOne(x => x.Approvisionnement).WithMany(a => a.Lignes)
             .HasForeignKey(x => x.ApprovisionnementId).OnDelete(DeleteBehavior.Cascade);

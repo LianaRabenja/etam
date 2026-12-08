@@ -97,6 +97,8 @@ public class ApprovisionnementController : Controller
             .Take(filtre is > 0 ? 300 : 500)
             .ToListAsync(ct);
 
+        // Ce qui reste à demander sur chaque article du plan, en quantités.
+        ViewBag.SuiviPlan = await SuiviPlanProjet.ChargerAsync(_uow, filtre, ct: ct);
         return View(appros);
     }
 
@@ -146,16 +148,17 @@ public class ApprovisionnementController : Controller
                 a.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
         };
 
+        var total = data.Sum(a =>
+            a.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime));
+        var ligneTotal = ExportService.Total(cols, "Total (Ar)", total, $"TOTAL ({data.Count} demandes)");
+
         if (format == "excel")
         {
             return File(
-                ExportService.Excel("Approvisionnements", data, cols),
+                ExportService.Excel("Approvisionnements", data, cols, ligneTotal),
                 ExportService.MimeExcel,
                 ExportService.NomFichier("Approvisionnements", "xlsx"));
         }
-
-        var total = data.Sum(a =>
-            a.Lignes.Sum(l => l.Quantite * l.PrixUnitaireEstime));
 
         return File(
             ExportService.Pdf(
@@ -163,7 +166,8 @@ public class ApprovisionnementController : Controller
                 "Demandes d'approvisionnement",
                 data,
                 cols,
-                $"{data.Count} demande(s) · Total : {total:N0} Ar"),
+                $"{data.Count} demande(s) · Total : {total:N0} Ar",
+                total: ligneTotal),
             ExportService.MimePdf,
             ExportService.NomFichier("Approvisionnements", "pdf"));
     }
@@ -180,37 +184,40 @@ public class ApprovisionnementController : Controller
         if (a is null)
             return NotFound();
 
+        // Un chef ne télécharge que les demandes de son chantier.
+        var affecte = await ChantierAffecteAsync();
+        if (affecte is > 0 && a.ChantierId != affecte)
+            return Forbid();
+
+        // Même présentation que la fiche du plan du projet : un bloc par rubrique.
         var cols = new List<ColonneExport<ApprovisionnementLigne>>
         {
             new("Désignation", l => l.Designation),
-            new("Catégorie", l => l.Categorie),
-            new("Budget", l => l.TypeBudget.ToString()),
-            new("Quantité", l => l.Quantite.ToString("N2"), true),
-            new("Prix unit.", l => l.PrixUnitaireEstime.ToString("N0"), true),
-            new("Total", l =>
-                (l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
+            new("Unité", l => l.Unite ?? ""),
+            new("Quantité", l => l.Quantite.ToString("#,0.###"), true),
+            new("Prix unitaire", l => l.PrixUnitaireEstime.ToString("N0"), true),
+            new("Total", l => (l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
         };
+        var lignes = a.Lignes.OrderBy(l => l.Id).ToList();
+        var titre = $"Demande de chantier {a.Reference}";
+        var sousTitre = $"{a.Chantier?.Nom} · {a.DateAppro:dd/MM/yyyy} · Statut : {a.Statut}";
 
         var nom = $"Appro_{a.Reference}".Replace(' ', '_');
 
         if (format == "excel")
         {
             return File(
-                ExportService.Excel(a.Reference, a.Lignes, cols),
+                ExportService.ExcelParRubrique(a.Reference, titre, sousTitre, lignes,
+                    l => l.Categorie, l => l.Quantite * l.PrixUnitaireEstime, cols, "Total de la demande",
+                    ETAM.Domain.Common.RubriquesPrevision.Ordre, a.Observation),
                 ExportService.MimeExcel,
                 ExportService.NomFichier(nom, "xlsx"));
         }
 
-        var sousTitre =
-            $"{a.Chantier?.Nom} · {a.DateAppro:dd/MM/yyyy} · Statut : {a.Statut}";
-
         return File(
-            ExportService.Pdf(
-                $"Approvisionnement {a.Reference}",
-                sousTitre,
-                a.Lignes,
-                cols,
-                $"Total : {a.Total:N0} Ar"),
+            ExportService.PdfParRubrique(titre, sousTitre, lignes,
+                l => l.Categorie, l => l.Quantite * l.PrixUnitaireEstime, cols, "Total de la demande",
+                ETAM.Domain.Common.RubriquesPrevision.Ordre, a.Observation),
             ExportService.MimePdf,
             ExportService.NomFichier(nom, "pdf"));
     }
@@ -222,7 +229,9 @@ public class ApprovisionnementController : Controller
         await ChargerChantiersAutorisesAsync(ct);
         await ChargerListesAsync(ct);
 
-        return View(new ApprovisionnementCreateDto());
+        // Un chef rattaché n'a qu'un chantier : il est choisi d'office, et le reste
+        // du plan s'affiche dès la première ligne.
+        return View(new ApprovisionnementCreateDto { ChantierId = await ChantierAffecteAsync() ?? 0 });
     }
 
     private async Task AppliquerPrixCatalogueAsync(
@@ -248,7 +257,9 @@ public class ApprovisionnementController : Controller
         }
     }
 
-    private async Task ChargerListesAsync(CancellationToken ct)
+    /// <param name="exclureApproId">Demande en cours de modification : ses propres lignes
+    /// ne doivent pas être comptées deux fois dans le reste.</param>
+    private async Task ChargerListesAsync(CancellationToken ct, long? exclureApproId = null)
     {
         ViewBag.Catalogue = (await _uow.Catalogue.ListAllAsync(ct))
             .OrderBy(a => a.Designation)
@@ -270,6 +281,13 @@ public class ApprovisionnementController : Controller
             .Distinct()
             .OrderBy(x => x)
             .ToList();
+
+        // Plan du projet : le chef voit, pendant sa demande, ce qui reste à demander
+        // sur chaque article. Un chef rattaché ne reçoit que le plan de SON chantier.
+        var affecte = await ChantierAffecteAsync();
+        var plans = await SuiviPlanProjet.ChargerAsync(_uow, affecte, ct: ct, exclureApproId: exclureApproId);
+        ViewBag.PostesGlobaux = SuiviPlanProjet.Postes(plans);
+        ViewBag.RubriquesReste = SuiviPlanProjet.Rubriques(plans);
     }
 
     [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
@@ -314,6 +332,7 @@ public class ApprovisionnementController : Controller
         }
 
         await AppliquerPrixCatalogueAsync(dto, ct);
+        await SuiviPlanProjet.RattacherAsync(_uow, dto.ChantierId, dto.Lignes, ct);
 
         if (dto.Lignes != null)
         {
@@ -337,6 +356,8 @@ public class ApprovisionnementController : Controller
             {
                 Designation = l.Designation,
                 Categorie = l.Categorie,
+                Unite = l.Unite,
+                PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 TypeBudget = l.TypeBudget,
                 MateriauId = l.MateriauId,
                 DetteFournisseurId = l.DetteFournisseurId,
@@ -388,7 +409,7 @@ public class ApprovisionnementController : Controller
             return Forbid();
 
         await ChargerChantiersAutorisesAsync(ct);
-        await ChargerListesAsync(ct);
+        await ChargerListesAsync(ct, id);
 
         var dto = new ApprovisionnementCreateDto
         {
@@ -400,7 +421,11 @@ public class ApprovisionnementController : Controller
             {
                 Designation = l.Designation,
                 Categorie = l.Categorie,
+                Unite = l.Unite,
+                PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 TypeBudget = l.TypeBudget,
+                MateriauId = l.MateriauId,
+                DetteFournisseurId = l.DetteFournisseurId,
                 Quantite = l.Quantite,
                 PrixUnitaireEstime = l.PrixUnitaireEstime,
                 Observation = l.Observation
@@ -455,14 +480,15 @@ public class ApprovisionnementController : Controller
 
         if (!ModelState.IsValid)
         {
-            ViewBag.Chantiers = await _referenceData.ObtenirChantiersAsync(ct);
-            await ChargerListesAsync(ct);
+            await ChargerChantiersAutorisesAsync(ct);
+            await ChargerListesAsync(ct, id);
             ViewBag.ApproId = id;
 
             return View(dto);
         }
 
         await AppliquerPrixCatalogueAsync(dto, ct);
+        await SuiviPlanProjet.RattacherAsync(_uow, dto.ChantierId, dto.Lignes, ct);
 
         if (dto.Lignes != null)
         {
@@ -484,7 +510,11 @@ public class ApprovisionnementController : Controller
         {
             Designation = l.Designation,
             Categorie = l.Categorie,
+            Unite = l.Unite,
+            PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
             TypeBudget = l.TypeBudget,
+            MateriauId = l.MateriauId,
+            DetteFournisseurId = l.DetteFournisseurId,
             Quantite = l.Quantite,
             PrixUnitaireEstime = l.PrixUnitaireEstime,
             Observation = l.Observation
@@ -558,6 +588,8 @@ public class ApprovisionnementController : Controller
             {
                 Designation = l.Designation,
                 Categorie = l.Categorie,
+                Unite = l.Unite,
+                PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 TypeBudget = l.TypeBudget,
                 MateriauId = l.MateriauId,
                 DetteFournisseurId = l.DetteFournisseurId,

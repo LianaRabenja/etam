@@ -1,9 +1,15 @@
 @model ETAM.Domain.Entities.CompteBancaire
+@using ETAM.Web.Helpers
 @{ ViewData["Title"] = $"{Model.Banque} — {Model.Nom}";
    var mvts = ViewBag.Mouvements as List<ETAM.Domain.Entities.MouvementBancaire> ?? new(); }
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <div><span class="text-muted">Solde actuel :</span> <strong style="font-size:1.3rem">@Model.Solde.ToString("N0") @Model.Devise</strong></div>
+    <div><span class="text-muted">Solde actuel :</span> <strong style="font-size:1.3rem">@User.Montant(Model.Solde, " " + Model.Devise)</strong></div>
     <div>
+        @if (User.IsInRole("Administrateur"))
+        {
+            <a asp-action="Mouvement" asp-route-compteId="@Model.Id" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouveau mouvement</a>
+            <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier le compte</a>
+        }
         @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant"))
         {
             <a asp-action="Transferer" asp-route-chantierId="@Model.ChantierId" class="btn btn-success"><i class="fa-solid fa-arrow-right-arrow-left me-1"></i> Transférer vers le budget</a>
@@ -13,7 +19,8 @@
 </div>
 <div class="etam-card p-3">
 <table class="table table-hover align-middle datatable">
-    <thead><tr><th>Date</th><th>Type</th><th>Bénéficiaire / Motif</th><th>Réf.</th><th class="text-end">Montant</th></tr></thead>
+    <thead><tr><th>Date</th><th>Type</th><th>Bénéficiaire / Motif</th><th>Réf.</th><th class="text-end">Montant</th>
+        @if (User.IsInRole("Administrateur")) { <th style="width:150px"></th> }</tr></thead>
     <tbody>
     @foreach (var m in mvts)
     {
@@ -29,9 +36,19 @@
             <td class="small">@m.Beneficiaire @(string.IsNullOrEmpty(m.Beneficiaire) ? "" : "· ")@m.Motif</td>
             <td class="small text-muted">@m.Reference</td>
             <td class="text-end fw-semibold @couleur">
-                @signe @m.Montant.ToString("N0")
+                @if (User.VoitMontants()) { <text>@signe @m.Montant.ToString("N0")</text> } else { @Confidentialite.Masque }
                 @if (estFlechage) { <div><small class="text-muted">réservé — solde inchangé</small></div> }
             </td>
+            @if (User.IsInRole("Administrateur"))
+            {
+                <td class="text-end text-nowrap">
+                    <a asp-action="ModifierMouvement" asp-route-id="@m.Id" class="btn btn-sm btn-light" title="Modifier"><i class="fa-solid fa-pen"></i></a>
+                    <form asp-action="SupprimerMouvement" asp-route-id="@m.Id" method="post" class="d-inline"
+                          onsubmit="return confirm('Supprimer ce mouvement ? Le solde du compte sera recalculé.');">
+                        <button class="btn btn-sm btn-outline-danger" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+                    </form>
+                </td>
+            }
         </tr>
     }
     </tbody>

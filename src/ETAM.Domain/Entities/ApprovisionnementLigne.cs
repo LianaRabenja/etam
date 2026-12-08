@@ -24,6 +24,15 @@ public class ApprovisionnementLigne : BaseEntity
     public long? DetteFournisseurId { get; set; }
     public DetteFournisseur? DetteFournisseur { get; set; }
 
+    /// <summary>Unité de la quantité (m³, sac, jour...), comme dans le plan du projet.</summary>
+    public string? Unite { get; set; }
+
+    /// <summary>
+    /// Article du plan du projet visé par la demande. Reporté sur la prévision réelle
+    /// créée à la validation, pour que la demande consomme le bon poste.
+    /// </summary>
+    public long? PrevisionGlobaleLigneId { get; set; }
+
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }
     public string? Observation { get; set; }

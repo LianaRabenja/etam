@@ -69,10 +69,12 @@ public class BanquesController : Controller
     [Authorize(Roles = "Administrateur")]
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(CompteBancaire model, CancellationToken ct)
+    public async Task<IActionResult> Edit(CompteBancaire model, decimal? soldeAffiche, CancellationToken ct)
     {
         var compte = await _uow.ComptesBancaires.GetByIdAsync(model.Id, ct);
         if (compte is null) return NotFound();
+        if (model.Solde < 0)
+            ModelState.AddModelError(nameof(CompteBancaire.Solde), "Le solde ne peut pas être négatif.");
         if (!ModelState.IsValid)
         {
             ViewBag.Chantiers = await _referenceData.ObtenirChantiersAsync(ct);
@@ -82,11 +84,26 @@ public class BanquesController : Controller
         compte.Banque = model.Banque;
         compte.Numero = model.Numero;
         compte.Devise = model.Devise;
-        // Le solde N'EST PLUS modifiable ici. C'est un solde de grand livre, piloté
-        // uniquement par les mouvements. Le rendre éditable créait une perte de données :
-        // ouvrir le formulaire à 10h00 pour corriger un libellé, un mouvement arrive à
-        // 10h01, on valide à 10h02 — et le solde repartait à sa valeur de 10h00.
-        // Pour corriger un solde, passer par « Enregistrer un mouvement ».
+        // Correction du solde par l'Administrateur. On n'écrase pas le solde : on
+        // applique l'ÉCART entre le solde affiché dans le formulaire et le solde saisi,
+        // sous forme d'un mouvement de correction. Ainsi :
+        //  - un mouvement arrivé entre l'ouverture et l'enregistrement n'est pas perdu ;
+        //  - le relevé du compte explique la différence, et le journal d'audit dit qui l'a faite.
+        var ecart = model.Solde - (soldeAffiche ?? compte.Solde);
+        if (ecart != 0)
+        {
+            await _uow.MouvementsBancaires.AddAsync(new MouvementBancaire
+            {
+                CompteBancaireId = compte.Id,
+                ChantierId = compte.ChantierId,
+                Date = DateTime.UtcNow,
+                Type = ecart > 0 ? TypeMouvementBancaire.Depot : TypeMouvementBancaire.Retrait,
+                Montant = Math.Abs(ecart),
+                Motif = "Correction de solde par l'Administrateur",
+                EstValide = true
+            }, ct);
+            compte.Solde += ecart;
+        }
         compte.Type = model.Type;
         compte.ChantierId = model.Type == TypeCompteBancaire.Comptes ? null : model.ChantierId;
         compte.EstActif = model.EstActif;
@@ -359,8 +376,12 @@ public class BanquesController : Controller
         var disponible = await DisponibleAFlecherAsync(compte, ct);
         if (montant > disponible)
         {
-            TempData["Error"] = $"Montant trop élevé : {disponible:N0} Ar encore disponibles à flécher " +
-                                $"sur ce compte (solde {compte.Solde:N0} Ar, dont une partie est déjà réservée).";
+            // Les soldes sont réservés à l'Administrateur : le Correspondant ne reçoit pas les chiffres.
+            TempData["Error"] = User.IsInRole("Administrateur")
+                ? $"Montant trop élevé : {disponible:N0} Ar encore disponibles à flécher " +
+                  $"sur ce compte (solde {compte.Solde:N0} Ar, dont une partie est déjà réservée)."
+                : "Montant trop élevé : il dépasse ce qui reste à flécher sur ce compte. "
+                  + "Voyez le montant possible avec l'Administrateur.";
             return;
         }
 
@@ -477,5 +498,140 @@ public class BanquesController : Controller
         }
 
         return compte.Solde;
+    }
+
+    // =====================================================================
+    //  MODIFICATION ET SUPPRESSION D'UN MOUVEMENT — Administrateur seul.
+    //  Chaque correction recalcule le solde (et le budget fléché pour un fléchage),
+    //  et le journal d'audit garde l'avant et l'après.
+    // =====================================================================
+
+    /// <summary>
+    /// Retire (sens = -1) ou applique (sens = +1) l'effet d'un mouvement validé :
+    /// un dépôt crédite le solde, un retrait / virement / frais le débite, un fléchage
+    /// ne touche pas le solde mais réserve l'argent pour le budget du chantier.
+    /// Une demande de fléchage pas encore validée n'a encore aucun effet.
+    /// </summary>
+    private async Task AppliquerEffetAsync(CompteBancaire compte, MouvementBancaire m, int sens, CancellationToken ct)
+    {
+        if (!m.EstValide) return;
+        if (m.Type == TypeMouvementBancaire.Flechage)
+            await AppliquerTransfertAsync(compte, sens * m.Montant, ct);
+        else
+            compte.Solde += sens * m.MontantSigne;
+    }
+
+    /// <summary>Mouvement créé par l'exécution d'une prévision réelle (sortie d'argent).</summary>
+    private static bool VientDUnePrevision(MouvementBancaire m) =>
+        m.Motif is not null && m.Motif.StartsWith("PREV-", StringComparison.OrdinalIgnoreCase);
+
+    [Authorize(Roles = "Administrateur")]
+    [HttpGet]
+    public async Task<IActionResult> ModifierMouvement(long id, CancellationToken ct)
+    {
+        var m = await _uow.MouvementsBancaires.Query().AsNoTracking()
+            .Include(x => x.CompteBancaire).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (m is null) return NotFound();
+        ViewBag.VientDUnePrevision = VientDUnePrevision(m);
+        return View(m);
+    }
+
+    [Authorize(Roles = "Administrateur")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ModifierMouvement(long id, DateTime date, TypeMouvementBancaire type, decimal montant,
+        string? beneficiaire, string? motif, string? reference, CancellationToken ct)
+    {
+        var m = await _uow.MouvementsBancaires.Query().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (m is null) return NotFound();
+        var compte = await _uow.ComptesBancaires.Query().FirstOrDefaultAsync(c => c.Id == m.CompteBancaireId, ct);
+        if (compte is null) return NotFound();
+
+        if (montant <= 0)
+        {
+            TempData["Error"] = "Le montant doit être positif.";
+            return RedirectToAction(nameof(ModifierMouvement), new { id });
+        }
+
+        await _uow.BeginTransactionAsync(ct);
+        try
+        {
+            // On retire l'effet de l'ancien mouvement, on le corrige, on applique le nouveau.
+            await AppliquerEffetAsync(compte, m, -1, ct);
+
+            m.Date = DateTime.SpecifyKind(date.Date.AddHours(12), DateTimeKind.Utc);
+            m.Type = type;
+            m.Montant = montant;
+            m.Beneficiaire = string.IsNullOrWhiteSpace(beneficiaire) ? null : beneficiaire.Trim();
+            m.Motif = string.IsNullOrWhiteSpace(motif) ? null : motif.Trim();
+            m.Reference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+
+            await AppliquerEffetAsync(compte, m, +1, ct);
+
+            if (compte.Solde < 0)
+            {
+                await _uow.RollbackAsync(ct);
+                TempData["Error"] = $"Correction refusée : le solde du compte deviendrait négatif ({compte.Solde:N0} Ar).";
+                return RedirectToAction(nameof(ModifierMouvement), new { id });
+            }
+
+            await _uow.SaveChangesAsync(ct);
+            await _uow.CommitAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            await _uow.RollbackAsync(ct);
+            TempData["Error"] = "La modification a échoué : " + ex.Message;
+            return RedirectToAction(nameof(ModifierMouvement), new { id });
+        }
+
+        TempData["Success"] = $"Mouvement modifié. Nouveau solde : {compte.Solde:N0} Ar. "
+                              + "Le changement est enregistré dans le journal d'audit.";
+        return RedirectToAction(nameof(Details), new { id = compte.Id });
+    }
+
+    [Authorize(Roles = "Administrateur")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SupprimerMouvement(long id, CancellationToken ct)
+    {
+        var m = await _uow.MouvementsBancaires.Query().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (m is null) return NotFound();
+        var compte = await _uow.ComptesBancaires.Query().FirstOrDefaultAsync(c => c.Id == m.CompteBancaireId, ct);
+        if (compte is null) return NotFound();
+
+        // La sortie d'argent d'une prévision se défait en supprimant la prévision :
+        // sinon la prévision resterait « exécutée » sans que l'argent soit sorti.
+        if (VientDUnePrevision(m))
+        {
+            TempData["Error"] = "Ce mouvement vient de l'exécution d'une prévision réelle : "
+                                + "supprimez la prévision, l'argent sera recrédité automatiquement.";
+            return RedirectToAction(nameof(Details), new { id = compte.Id });
+        }
+
+        await _uow.BeginTransactionAsync(ct);
+        try
+        {
+            await AppliquerEffetAsync(compte, m, -1, ct);
+            if (compte.Solde < 0)
+            {
+                await _uow.RollbackAsync(ct);
+                TempData["Error"] = $"Suppression refusée : le solde du compte deviendrait négatif ({compte.Solde:N0} Ar).";
+                return RedirectToAction(nameof(Details), new { id = compte.Id });
+            }
+            _uow.MouvementsBancaires.Remove(m);
+            await _uow.SaveChangesAsync(ct);
+            await _uow.CommitAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            await _uow.RollbackAsync(ct);
+            TempData["Error"] = "La suppression a échoué : " + ex.Message;
+            return RedirectToAction(nameof(Details), new { id = compte.Id });
+        }
+
+        TempData["Success"] = $"Mouvement supprimé. Nouveau solde : {compte.Solde:N0} Ar. "
+                              + "La suppression est enregistrée dans le journal d'audit.";
+        return RedirectToAction(nameof(Details), new { id = compte.Id });
     }
 }

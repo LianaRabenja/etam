@@ -190,6 +190,9 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<decimal>("PrixUnitaireEstime")
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<long?>("PrevisionGlobaleLigneId")
+                        .HasColumnType("bigint");
+
                     b.Property<decimal>("Quantite")
                         .HasColumnType("numeric(18,3)");
 
@@ -201,6 +204,10 @@ namespace ETAM.Infrastructure.Migrations
 
                     b.Property<int>("TypeBudget")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Unite")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1683,6 +1690,10 @@ namespace ETAM.Infrastructure.Migrations
 
                     b.Property<int>("TypeBudget")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Unite")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

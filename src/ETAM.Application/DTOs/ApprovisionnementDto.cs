@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using ETAM.Domain.Enums;
 
 namespace ETAM.Application.DTOs;
@@ -10,13 +11,31 @@ public class ApprovisionnementCreateDto
     public List<ApprovisionnementLigneCreateDto> Lignes { get; set; } = new();
 }
 
-public class ApprovisionnementLigneCreateDto
+/// <summary>
+/// Ligne d'une demande de chantier : même saisie que la prévision réelle et que le
+/// plan du projet (rubrique, désignation, unité, quantité, prix unitaire).
+/// </summary>
+public class ApprovisionnementLigneCreateDto : ILigneSaisie
 {
+    [Required(ErrorMessage = "Chaque ligne doit avoir une désignation.")]
+    [StringLength(150)]
     public string Designation { get; set; } = null!;
+
+    /// <summary>Rubrique de la ligne (Approvisionnement, Matériel et engin...).</summary>
+    [Required(ErrorMessage = "Chaque ligne doit avoir une rubrique.")]
+    [StringLength(80)]
     public string Categorie { get; set; } = null!;
+
+    [StringLength(20, ErrorMessage = "L'unité ne doit pas dépasser 20 caractères.")]
+    public string? Unite { get; set; }
+
     public TypeBudget TypeBudget { get; set; }
     public long? MateriauId { get; set; }
     public long? DetteFournisseurId { get; set; }
+
+    /// <summary>Article du plan du projet visé par la demande.</summary>
+    public long? PrevisionGlobaleLigneId { get; set; }
+
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }
     public string? Observation { get; set; }

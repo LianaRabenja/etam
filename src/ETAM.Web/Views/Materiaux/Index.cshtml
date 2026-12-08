@@ -36,7 +36,9 @@ else
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <p class="text-muted mb-0">@Model.Count article(s) en stock@(string.IsNullOrEmpty(chantierFiltreNom) ? "" : " — " + chantierFiltreNom)</p>
-    @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Chef de chantier"))
+    @* Créer un article de stock : Administrateur et Correspondant. Le chef de chantier
+       travaille sur les articles existants (entrées, sorties), il n'en crée pas. *@
+    @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant"))
     {
         <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouveau matériau</a>
     }
@@ -46,7 +48,7 @@ else
     <thead><tr>
         <th>Désignation</th><th>Catégorie</th>
         <th class="text-end">Besoin (objectif)</th>
-        <th class="text-end">Commandé (total)</th><th class="text-end">Entrées (reçu)</th><th style="width:130px">Réception</th>
+        <th class="text-end">Entrées (reçu)</th><th style="width:130px">Réception</th>
         <th class="text-end">Reste à recevoir</th>
         <th class="text-end">Sorties (utilisé)</th><th class="text-end">Stock dispo.</th>
         <th class="text-end">Seuil</th><th>État</th><th></th>
@@ -63,7 +65,6 @@ else
             <td class="fw-semibold">@m.Designation</td>
             <td class="small text-muted">@m.Categorie</td>
             <td class="text-end fw-semibold">@m.Besoin.ToString("N0") @m.Unite</td>
-            <td class="text-end">@m.QuantiteCommandee.ToString("N0") @m.Unite</td>
             <td class="text-end text-success">+@m.QuantiteRecue.ToString("N2")</td>
             <td>
                 <div class="etam-progress"><span style="width:@(Math.Min(pctRecu,100))%;background:@barColor"></span></div>
@@ -91,6 +92,11 @@ else
                 <button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalSortie-@m.Id" title="Sortie de stock">
                     <i class="fa-solid fa-arrow-up"></i> Sortie
                 </button>
+                <a asp-action="DetailsFiche" asp-route-id="@m.Id" class="btn btn-sm btn-outline-primary" title="Fiche et mouvements"><i class="fa-solid fa-list"></i></a>
+                @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Chef de chantier"))
+                {
+                    <a asp-action="Edit" asp-route-id="@m.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
+                }
             </td>
         </tr>
     }

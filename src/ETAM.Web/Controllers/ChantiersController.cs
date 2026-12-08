@@ -4,6 +4,7 @@ using ETAM.Domain.Entities;
 using ETAM.Domain.Enums;
 using ETAM.Domain.Interfaces;
 using ETAM.Web.Models;
+using ETAM.Web.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -104,6 +105,20 @@ public class ChantiersController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(ChantierCreateDto dto, CancellationToken ct)
     {
+        // Le Correspondant crée le chantier SANS montants : marché, budget du projet et
+        // versement sont réservés à l'Administrateur, qui les saisit ensuite dans Modifier.
+        // On les force à zéro ici, quoi que le formulaire envoie.
+        var voitMontants = User.VoitMontants();
+        if (!voitMontants)
+        {
+            dto.MontantMarche = 0;
+            dto.BudgetProjet = 0;
+            dto.MontantEnBanque = 0;
+            ModelState.Remove(nameof(ChantierCreateDto.MontantMarche));
+            ModelState.Remove(nameof(ChantierCreateDto.BudgetProjet));
+            ModelState.Remove(nameof(ChantierCreateDto.MontantEnBanque));
+        }
+
         VerifierCoherence(dto.DateDebut, dto.DateFin, dto.MontantMarche, dto.BudgetProjet);
 
         // Le bénéfice se DÉDUIT du budget projet, pas l'inverse : on raisonne à
@@ -172,7 +187,10 @@ public class ChantiersController : Controller
 
             await _uow.CommitAsync(ct);
 
-            TempData["Success"] = $"Chantier « {chantier.Nom} » créé. {montantEnBanque:N0} Ar perçus sur le compte {compte.Banque} " +
+            TempData["Success"] = !voitMontants
+                ? $"Chantier « {chantier.Nom} » créé avec son compte {compte.Banque} ({compte.Numero}). "
+                  + "L'Administrateur doit maintenant saisir le montant du marché, le budget du projet et le versement."
+                : $"Chantier « {chantier.Nom} » créé. {montantEnBanque:N0} Ar perçus sur le compte {compte.Banque} " +
                                   $"({compte.Numero}). Budget projet à dépenser : {chantier.BudgetProjet:N0} Ar " +
                                   $"(marché {chantier.MontantMarche:N0} Ar − bénéfice {chantier.Benefice:N0} Ar). " +
                                   $"Saisissez maintenant la prévision globale.";
@@ -202,12 +220,26 @@ public class ChantiersController : Controller
     [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(Chantier model, CancellationToken ct)
+    public async Task<IActionResult> Edit(Chantier model, decimal? budgetProjet, CancellationToken ct)
     {
         var chantier = await _uow.Chantiers.GetByIdAsync(model.Id, ct);
         if (chantier is null) return NotFound();
 
-        VerifierCoherence(model.DateDebut, model.DateFin, chantier.MontantMarche, chantier.BudgetProjet);
+        // Montants (marché, budget du projet, budget matériel, réserve) : l'Administrateur
+        // seul les voit et les modifie. Pour les autres, on garde les valeurs en base.
+        var voitMontants = User.VoitMontants();
+        var marche = voitMontants ? model.MontantMarche : chantier.MontantMarche;
+        var bp = voitMontants ? (budgetProjet ?? chantier.BudgetProjet) : chantier.BudgetProjet;
+        if (!voitMontants)
+        {
+            model.BudgetMateriel = chantier.BudgetMateriel;
+            model.Reserve = chantier.Reserve;
+        }
+
+        if (voitMontants && (marche < 0 || bp < 0))
+            ModelState.AddModelError(string.Empty, "Le montant du marché et le budget du projet ne peuvent pas être négatifs.");
+
+        VerifierCoherence(model.DateDebut, model.DateFin, marche, bp);
 
         if (model.PourcentageAvancement < 0 || model.PourcentageAvancement > 100)
             ModelState.AddModelError(nameof(Chantier.PourcentageAvancement),
@@ -230,7 +262,11 @@ public class ChantiersController : Controller
         // SANS CE CONTRÔLE, une saisie mal formée — un montant avec une virgule,
         // une date incomplète — arrivait à zéro et écrasait la vraie valeur, le tout
         // sous un bandeau vert « mis à jour ». C'était une perte de données muette.
-        if (!ModelState.IsValid) return View(model);
+        if (!ModelState.IsValid)
+        {
+            ViewBag.BudgetProjet = bp;
+            return View(model);
+        }
 
         // On met à jour uniquement les champs éditables (les compteurs
         // Consommation/Réserve utilisée restent pilotés par le workflow).
@@ -243,6 +279,12 @@ public class ChantiersController : Controller
         chantier.Statut = model.Statut;
         chantier.BudgetMateriel = model.BudgetMateriel;
         chantier.Reserve = model.Reserve;
+        if (voitMontants)
+        {
+            // Le bénéfice se déduit toujours : marché − budget du projet.
+            chantier.MontantMarche = marche;
+            chantier.Benefice = marche - bp;
+        }
         chantier.PourcentageAvancement = model.PourcentageAvancement;
         chantier.Observation = model.Observation;
 

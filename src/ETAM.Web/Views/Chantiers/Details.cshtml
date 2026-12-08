@@ -1,6 +1,9 @@
 @model ETAM.Web.Models.ChantierDetailsViewModel
 @using ETAM.Domain.Enums
+@using ETAM.Web.Helpers
 @{
+    // Marché, bénéfice, budgets et soldes : visibles par l'Administrateur uniquement.
+    var voitMontants = User.VoitMontants();
     ViewData["Title"] = $"Chantier {Model.Chantier.Nom}";
     var c = Model.Chantier;
     var compte = Model.CompteBancaire;
@@ -27,7 +30,7 @@
 </div>
 
 <!-- Répartition du marché -->
-@if (c.MontantMarche > 0)
+@if (voitMontants && c.MontantMarche > 0)
 {
     <div class="etam-card p-3 mb-3">
         <div class="row text-center align-items-center">
@@ -51,6 +54,8 @@
 
 <!-- KPI -->
 <div class="kpi-grid mb-4">
+    @if (voitMontants)
+    {
     <div class="kpi"><div class="kpi-icon bg-blue"><i class="fa-solid fa-boxes-stacked"></i></div>
         <div class="kpi-label">Budget Matériel (plafond)</div>
         <div class="kpi-value">@c.BudgetMateriel.ToString("N0") Ar</div>
@@ -68,6 +73,7 @@
         <div class="kpi-label">Solde compte bancaire</div>
         <div class="kpi-value">@((compte?.Solde ?? 0m).ToString("N0")) Ar</div>
         <div class="kpi-sub">@(compte?.Banque ?? "—")</div></div>
+    }
     <div class="kpi"><div class="kpi-icon bg-amber"><i class="fa-solid fa-gauge-high"></i></div>
         <div class="kpi-label">Avancement</div>
         <div class="kpi-value">@c.PourcentageAvancement%</div>
@@ -93,7 +99,7 @@
             @if (compte is null) { <p class="text-muted mb-0">Aucun compte bancaire rattaché à ce chantier.</p> }
             else
             {
-                <p class="mb-2"><strong>@compte.Banque — @compte.Nom</strong> · Solde : <strong>@compte.Solde.ToString("N0") Ar</strong> · N° @compte.Numero</p>
+                <p class="mb-2"><strong>@compte.Banque — @compte.Nom</strong> · Solde : <strong>@User.Montant(compte.Solde)</strong> · N° @compte.Numero</p>
                 <table class="table table-sm table-hover align-middle">
                     <thead><tr><th>Date</th><th>Type</th><th>Motif</th><th>Statut</th><th class="text-end">Montant</th></tr></thead>
                     <tbody>
@@ -106,7 +112,7 @@
                             <td><span class="badge @(estFlechage ? "bg-info text-dark" : estDepot ? "bg-success" : "bg-danger")">@m.Type</span></td>
                             <td class="small">@m.Motif</td>
                             <td>@Html.Raw(m.EstValide ? "<span class='badge bg-success'>Validé</span>" : "<span class='badge bg-warning text-dark'>En attente</span>")</td>
-                            <td class="text-end fw-semibold @(estFlechage ? "text-muted" : estDepot ? "text-success" : "text-danger")">@(estFlechage ? "" : estDepot ? "+" : "-") @m.Montant.ToString("N0")</td>
+                            <td class="text-end fw-semibold @(estFlechage ? "text-muted" : estDepot ? "text-success" : "text-danger")">@if (voitMontants) { <text>@(estFlechage ? "" : estDepot ? "+" : "-") @m.Montant.ToString("N0")</text> } else { @Confidentialite.Masque }</td>
                         </tr>
                     }
                     @if (!Model.Mouvements.Any()) { <tr><td colspan="5" class="text-muted text-center">Aucun mouvement.</td></tr> }

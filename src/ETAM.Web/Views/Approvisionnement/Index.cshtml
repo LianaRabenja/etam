@@ -1,16 +1,37 @@
 @model List<ETAM.Domain.Entities.Approvisionnement>
 @{ ViewData["Title"] = "Approvisionnements"; }
 <partial name="_FiltreChantier" />
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <p class="text-muted mb-0">@Model.Count bon(s) d'approvisionnement</p>
+
+@{ var suiviPlan = ViewBag.SuiviPlan as List<ETAM.Domain.Suivi.PlanSuivi> ?? new(); }
+
+@* Deux onglets : les demandes, et ce qui reste à demander sur le plan du projet. *@
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <ul class="nav nav-pills" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#onglet-liste" type="button" role="tab">
+                <i class="fa-solid fa-list me-1"></i> Demandes <span class="badge bg-light text-dark ms-1">@Model.Count</span>
+            </button>
+        </li>
+        @if (suiviPlan.Any())
+        {
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#onglet-plan" type="button" role="tab">
+                    <i class="fa-solid fa-sitemap me-1"></i> Reste du plan
+                </button>
+            </li>
+        }
+    </ul>
     <div class="d-flex align-items-center">
         @if (User.IsInRole("Administrateur") || User.IsInRole("Chef de chantier"))
         {
-            <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouvel approvisionnement</a>
+            <a asp-action="Create" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i> Nouvelle demande</a>
         }
         <partial name="_BoutonsExport" model='new ETAM.Web.Models.ExportLiens("Approvisionnement", "ExportListe")' />
     </div>
 </div>
+
+<div class="tab-content">
+<div class="tab-pane fade show active" id="onglet-liste" role="tabpanel">
 <div class="etam-card p-3">
 <table class="table table-hover align-middle datatable">
     <thead><tr><th>Référence</th><th>Chantier</th><th>Date</th><th>Statut</th><th class="text-end">Total</th><th></th></tr></thead>
@@ -51,6 +72,15 @@
     }
     </tbody>
 </table>
+</div>
+</div>
+
+<div class="tab-pane fade" id="onglet-plan" role="tabpanel">
+    @if (suiviPlan.Any())
+    {
+        <partial name="_SuiviPlan" model="suiviPlan" />
+    }
+</div>
 </div>
 @section Scripts {
 <script>

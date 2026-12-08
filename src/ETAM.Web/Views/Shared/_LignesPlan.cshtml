@@ -1,0 +1,89 @@
+@model System.Collections.IEnumerable
+@*
+    Tableau des lignes saisies contre le plan du projet : prévision réelle (création,
+    modification) et demande de chantier (approvisionnement). Même saisie que le plan :
+    rubrique, désignation, unité, quantité, prix unitaire, total. Sous chaque désignation,
+    la quantité qui restera à demander sur le plan une fois la ligne prise.
+
+    Le modèle est la liste des lignes déjà saisies (PrevisionLigneCreateDto ou
+    ApprovisionnementLigneCreateDto : mêmes noms de champs). Le script qui l'anime est
+    dans _LignesPlanScript.
+*@
+@{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var json = new System.Text.Json.JsonSerializerOptions
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default
+    };
+    var catalogue = ViewBag.Catalogue as IEnumerable<ETAM.Domain.Entities.ArticleCatalogue>
+                    ?? Enumerable.Empty<ETAM.Domain.Entities.ArticleCatalogue>();
+    var postes = ViewBag.PostesGlobaux as IEnumerable<ETAM.Application.DTOs.PosteGlobalDto>
+                 ?? Enumerable.Empty<ETAM.Application.DTOs.PosteGlobalDto>();
+    var rubriques = ViewBag.RubriquesReste as IEnumerable<ETAM.Application.DTOs.RubriqueResteDto>
+                    ?? Enumerable.Empty<ETAM.Application.DTOs.RubriqueResteDto>();
+}
+
+<h6 class="fw-bold">Lignes</h6>
+<p class="small text-muted mb-2">
+    Choisissez la rubrique, puis la désignation : les articles du plan du projet sont proposés en premier.
+    Sous chaque ligne s'affiche la quantité qui reste à demander sur le plan.
+    Le prix d'un article du catalogue est verrouillé.
+</p>
+
+<div class="table-responsive">
+<table class="table table-sm align-middle" id="tblLignes">
+    <thead><tr>
+        <th style="width:200px">Rubrique</th>
+        <th>Désignation</th>
+        <th style="width:95px">Unité</th>
+        <th style="width:110px">Quantité</th>
+        <th style="width:140px">Prix unitaire</th>
+        <th style="width:130px" class="text-end">Total</th>
+        <th style="width:40px"></th>
+    </tr></thead>
+    <tbody></tbody>
+    <tfoot>
+        <tr>
+            <th colspan="5" class="text-end">Total de la prévision</th>
+            <th class="text-end" id="totalGeneral">0</th>
+            <th></th>
+        </tr>
+    </tfoot>
+</table>
+</div>
+
+<button type="button" class="btn btn-sm btn-light" id="btnAdd">
+    <i class="fa-solid fa-plus me-1"></i> Ajouter une ligne
+</button>
+
+<script id="rubriquesOfficielles" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(ETAM.Domain.Common.RubriquesPrevision.Toutes, json))
+</script>
+
+<script id="postesGlobaux" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(postes.Select(p => new
+    {
+        p.Id, p.ChantierId, p.Rubrique, p.Designation, p.Unite, p.PrixUnitaire,
+        p.QuantitePrevue, p.QuantitePrise, p.QuantiteEnCours, p.Enveloppe, p.Reste
+    }), json))
+</script>
+
+<script id="rubriquesReste" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(rubriques.Select(r => new
+    {
+        r.ChantierId, r.Rubrique, r.Prevu, r.Consomme, r.Reste
+    }), json))
+</script>
+
+<script id="catalogueData" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(catalogue.Select(a => new
+    {
+        a.Designation, a.PrixUnitaire, a.Unite
+    }), json))
+</script>
+
+@* Lignes déjà saisies (modification, ou retour après une erreur de saisie). *@
+<script id="lignesData" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+        (Model ?? Array.Empty<object>()).Cast<object>().ToList(), json))
+</script>

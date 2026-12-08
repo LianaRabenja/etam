@@ -302,7 +302,8 @@ public class MateriauxController : Controller
     // ---------------------------------------------------------------------
     //  GESTION DES MATÉRIAUX (vue d'origine — hors magasinier)
     // ---------------------------------------------------------------------
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    // Le chef de chantier ne crée pas d'article de stock (Administrateur et Correspondant seulement).
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpGet]
     public async Task<IActionResult> Create(CancellationToken ct)
     {
@@ -310,7 +311,7 @@ public class MateriauxController : Controller
         return View(new Materiau());
     }
 
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(Materiau model, CancellationToken ct)
@@ -395,5 +396,196 @@ public class MateriauxController : Controller
             SoldeSurBesoin = soldeSurBesoin,
             SoldeEnStock = solde
         }, ct);
+    }
+
+    // ---------------------------------------------------------------------
+    //  MODIFICATIONS — article et mouvements
+    //  Chaque changement est enregistré dans le journal d'audit (qui, quand,
+    //  valeur avant → après) par l'intercepteur d'audit.
+    // ---------------------------------------------------------------------
+
+    /// <summary>Un utilisateur rattaché ne touche qu'au stock de son chantier.</summary>
+    private async Task<bool> HorsPerimetreAsync(Materiau m)
+    {
+        var affecte = await ChantierAffecteAsync();
+        return affecte is > 0 && m.ChantierId != affecte;
+    }
+
+    /// <summary>
+    /// Mouvement créé automatiquement par une prévision (entrée à l'exécution, sortie
+    /// à un décaissement). Il ne se corrige pas ici : c'est la prévision qu'il faut
+    /// corriger, sinon le stock et l'argent ne raconteraient plus la même histoire.
+    /// </summary>
+    private static bool EstAutomatique(MouvementMateriau m) =>
+        m.Motif is not null && m.Motif.StartsWith("PREV-", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Recalcule les soldes de toute la fiche, dans l'ordre des dates, à partir des
+    /// totaux de l'article. À appeler APRÈS avoir mis à jour les quantités reçues et
+    /// utilisées de l'article.
+    /// </summary>
+    /// <returns>Un message d'erreur si le stock devient négatif, sinon null.</returns>
+    private static string? RecalculerSoldes(Materiau mat, List<MouvementMateriau> mouvements)
+    {
+        var ordre = mouvements.OrderBy(m => m.DateMouvement).ThenBy(m => m.Id).ToList();
+
+        // Ce qui existait avant le premier mouvement (stock de départ saisi à la création).
+        var stock = mat.StockDisponible - ordre.Sum(m => m.QuantiteEntree) + ordre.Sum(m => m.QuantiteSortie);
+        var recu = mat.QuantiteRecue - ordre.Sum(m => m.QuantiteEntree);
+
+        foreach (var m in ordre)
+        {
+            stock += m.QuantiteEntree - m.QuantiteSortie;
+            recu += m.QuantiteEntree;
+            if (stock < 0)
+                return $"Le stock deviendrait négatif le {m.DateMouvement:dd/MM/yyyy} ({stock:N2} {mat.Unite}).";
+            m.SoldeEnStock = stock;
+            m.SoldeSurBesoin = mat.Besoin - recu;
+        }
+        return null;
+    }
+
+    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [HttpGet]
+    public async Task<IActionResult> Edit(long id, CancellationToken ct)
+    {
+        var mat = await _uow.Materiaux.Query().AsNoTracking()
+            .Include(m => m.Chantier).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (mat is null) return NotFound();
+        if (await HorsPerimetreAsync(mat)) return Forbid();
+        return View(mat);
+    }
+
+    /// <summary>
+    /// Modifie la fiche d'un article : désignation, unité, besoin, seuil, prix...
+    /// Les quantités reçues et utilisées ne se changent pas ici : elles viennent des
+    /// mouvements, qu'on corrige un par un (bouton Modifier de la fiche).
+    /// </summary>
+    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(long id, Materiau model, CancellationToken ct)
+    {
+        var mat = await _uow.Materiaux.Query().Include(m => m.Chantier).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (mat is null) return NotFound();
+        if (await HorsPerimetreAsync(mat)) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(model.Designation))
+            ModelState.AddModelError(nameof(Materiau.Designation), "La désignation est obligatoire.");
+        if (string.IsNullOrWhiteSpace(model.Unite))
+            ModelState.AddModelError(nameof(Materiau.Unite), "L'unité est obligatoire.");
+        if (model.Besoin < 0 || model.SeuilMinimal < 0 || model.PrixUnitaire < 0)
+            ModelState.AddModelError(string.Empty, "Le besoin, le seuil et le prix ne peuvent pas être négatifs.");
+
+        // Le chantier ne vient pas du formulaire : on ignore ses erreurs de liaison.
+        ModelState.Remove(nameof(Materiau.ChantierId));
+        ModelState.Remove(nameof(Materiau.Chantier));
+
+        if (!ModelState.IsValid)
+        {
+            model.Id = id;
+            model.Chantier = mat.Chantier;
+            model.ChantierId = mat.ChantierId;
+            model.QuantiteRecue = mat.QuantiteRecue;
+            model.QuantiteUtilisee = mat.QuantiteUtilisee;
+            return View(model);
+        }
+
+        var besoinChange = mat.Besoin != model.Besoin;
+
+        mat.Categorie = string.IsNullOrWhiteSpace(model.Categorie) ? mat.Categorie : model.Categorie.Trim();
+        mat.Designation = model.Designation.Trim();
+        mat.Unite = model.Unite.Trim();
+        mat.Localite = string.IsNullOrWhiteSpace(model.Localite) ? null : model.Localite.Trim();
+        mat.Besoin = model.Besoin;
+        mat.SeuilMinimal = model.SeuilMinimal;
+        mat.PrixUnitaire = model.PrixUnitaire;
+
+        // Le « solde sur besoin » de chaque ligne de la fiche dépend du besoin.
+        if (besoinChange)
+        {
+            var mouvements = await _uow.MouvementsMateriau.Query()
+                .Where(m => m.MateriauxId == id).ToListAsync(ct);
+            RecalculerSoldes(mat, mouvements);
+        }
+
+        await _uow.SaveChangesAsync(ct);
+        await _alertes.EvaluerAlertesAsync(ct);
+
+        TempData["Success"] = $"Article « {mat.Designation} » modifié. Le changement est enregistré dans le journal d'audit.";
+        return RedirectToAction(nameof(DetailsFiche), new { id });
+    }
+
+    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    [HttpGet]
+    public async Task<IActionResult> ModifierMouvement(long id, CancellationToken ct)
+    {
+        var mv = await _uow.MouvementsMateriau.Query().AsNoTracking()
+            .Include(m => m.Materiau).FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (mv is null) return NotFound();
+        if (await HorsPerimetreAsync(mv.Materiau)) return Forbid();
+        if (EstAutomatique(mv))
+        {
+            TempData["Error"] = "Ce mouvement a été créé par une prévision : corrigez la prévision, pas la fiche de stock.";
+            return RedirectToAction(nameof(DetailsFiche), new { id = mv.MateriauxId });
+        }
+        return View(mv);
+    }
+
+    /// <summary>
+    /// Corrige une ligne de la fiche de stock (date, entrée, sortie, motif), puis
+    /// recalcule les quantités de l'article et les soldes de toutes les lignes.
+    /// Refusé si le stock devient négatif à un moment de la fiche.
+    /// </summary>
+    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ModifierMouvement(long id, DateTime dateMouvement, decimal quantiteEntree,
+        decimal quantiteSortie, string? motif, CancellationToken ct)
+    {
+        var mv = await _uow.MouvementsMateriau.Query().FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (mv is null) return NotFound();
+        var mat = await _uow.Materiaux.Query().FirstOrDefaultAsync(m => m.Id == mv.MateriauxId, ct);
+        if (mat is null) return NotFound();
+        if (await HorsPerimetreAsync(mat)) return Forbid();
+        if (EstAutomatique(mv))
+        {
+            TempData["Error"] = "Ce mouvement a été créé par une prévision : corrigez la prévision, pas la fiche de stock.";
+            return RedirectToAction(nameof(DetailsFiche), new { id = mat.Id });
+        }
+
+        if (quantiteEntree < 0 || quantiteSortie < 0)
+        {
+            TempData["Error"] = "Les quantités ne peuvent pas être négatives.";
+            return RedirectToAction(nameof(ModifierMouvement), new { id });
+        }
+        if (string.IsNullOrWhiteSpace(motif))
+        {
+            TempData["Error"] = "Indiquez le motif : il sert à comprendre la correction plus tard.";
+            return RedirectToAction(nameof(ModifierMouvement), new { id });
+        }
+
+        mat.QuantiteRecue += quantiteEntree - mv.QuantiteEntree;
+        mat.QuantiteUtilisee += quantiteSortie - mv.QuantiteSortie;
+
+        mv.DateMouvement = DateTime.SpecifyKind(dateMouvement.Date.AddHours(12), DateTimeKind.Utc);
+        mv.QuantiteEntree = quantiteEntree;
+        mv.QuantiteSortie = quantiteSortie;
+        mv.Motif = motif.Trim().Length > 100 ? motif.Trim()[..100] : motif.Trim();
+
+        var mouvements = await _uow.MouvementsMateriau.Query()
+            .Where(m => m.MateriauxId == mat.Id).ToListAsync(ct);
+        var erreur = RecalculerSoldes(mat, mouvements);
+        if (erreur is not null)
+        {
+            TempData["Error"] = "Correction refusée : " + erreur;
+            return RedirectToAction(nameof(ModifierMouvement), new { id });
+        }
+
+        await _uow.SaveChangesAsync(ct);
+        await _alertes.EvaluerAlertesAsync(ct);
+
+        TempData["Success"] = "Mouvement corrigé, soldes recalculés. Le changement est enregistré dans le journal d'audit.";
+        return RedirectToAction(nameof(DetailsFiche), new { id = mat.Id });
     }
 }

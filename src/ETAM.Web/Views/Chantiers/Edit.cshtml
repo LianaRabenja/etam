@@ -1,8 +1,13 @@
 @model ETAM.Domain.Entities.Chantier
-@{ ViewData["Title"] = $"Modifier {Model.Nom}"; }
+@using ETAM.Web.Helpers
+@{ ViewData["Title"] = $"Modifier {Model.Nom}";
+   // Montants : modifiables et visibles par l'Administrateur seul.
+   var voitMontants = User.VoitMontants();
+   var budgetProjet = ViewBag.BudgetProjet as decimal? ?? Model.BudgetProjet; }
 <div class="etam-card p-4" style="max-width:760px">
 <form asp-action="Edit" method="post">
     <input type="hidden" asp-for="Id" />
+    <div asp-validation-summary="All" class="text-danger small mb-2"></div>
     <div class="row g-3">
         <div class="col-md-8"><label class="form-label">Nom</label><input asp-for="Nom" class="form-control" /></div>
         <div class="col-md-4"><label class="form-label">Code</label><input asp-for="Code" class="form-control" /></div>
@@ -12,8 +17,21 @@
         <div class="col-md-4"><label class="form-label">Date fin</label><input asp-for="DateFin" type="date" class="form-control" /></div>
         <div class="col-md-4"><label class="form-label">Statut</label>
             <select asp-for="Statut" asp-items="Html.GetEnumSelectList<ETAM.Domain.Enums.StatutChantier>()" class="form-select"></select></div>
-        <div class="col-md-4"><label class="form-label">Budget Matériel (Ar)</label><input asp-for="BudgetMateriel" type="number" step="0.01" class="form-control" /></div>
-        <div class="col-md-4"><label class="form-label">Réserve (Ar)</label><input asp-for="Reserve" type="number" step="0.01" class="form-control" /></div>
+        @if (voitMontants)
+        {
+            <div class="col-12"><hr class="my-1" /><h6 class="fw-bold mb-0">Marché</h6>
+                <small class="text-muted">Le bénéfice se déduit : marché − budget du projet. Pour verser de l'argent
+                    sur le compte du chantier, utilisez Banques → le compte → Mouvement (dépôt).</small></div>
+            <div class="col-md-4"><label class="form-label">Montant du marché (Ar)</label>
+                <input asp-for="MontantMarche" id="inMarche" type="number" step="0.01" min="0" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label">Budget du projet (Ar)</label>
+                <input name="budgetProjet" id="inBudgetProjet" type="number" step="0.01" min="0" class="form-control"
+                       value="@budgetProjet.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></div>
+            <div class="col-md-4"><label class="form-label">Bénéfice (calculé)</label>
+                <input id="inBenefice" class="form-control bg-light" readonly /></div>
+            <div class="col-md-4"><label class="form-label">Budget Matériel (Ar)</label><input asp-for="BudgetMateriel" type="number" step="0.01" class="form-control" /></div>
+            <div class="col-md-4"><label class="form-label">Réserve (Ar)</label><input asp-for="Reserve" type="number" step="0.01" class="form-control" /></div>
+        }
         <div class="col-md-4"><label class="form-label">Avancement (%)</label><input asp-for="PourcentageAvancement" type="number" step="1" min="0" max="100" class="form-control" /></div>
         <div class="col-12"><label class="form-label">Observation</label><textarea asp-for="Observation" class="form-control" rows="2"></textarea></div>
     </div>
@@ -23,3 +41,19 @@
     </div>
 </form>
 </div>
+@section Scripts {
+<script>
+  // Bénéfice recalculé en direct (champs présents pour l'Administrateur seulement).
+  (function(){
+    var m = document.getElementById('inMarche'), bp = document.getElementById('inBudgetProjet'),
+        r = document.getElementById('inBenefice');
+    if (!m || !bp || !r) return;
+    function maj(){
+      var v = (parseFloat(m.value) || 0) - (parseFloat(bp.value) || 0);
+      r.value = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v);
+      r.classList.toggle('text-danger', v < 0);
+    }
+    m.addEventListener('input', maj); bp.addEventListener('input', maj); maj();
+  })();
+</script>
+}
