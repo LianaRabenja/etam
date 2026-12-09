@@ -173,7 +173,16 @@ public class DecaissementService : IDecaissementService
             // compterait la même dépense deux fois.
 
             // --- Stock : sortie proportionnelle à la part payée de la ligne ---
-            if (ligne is not null && ligne.MateriauId.HasValue && ligne.Total > 0)
+            // SAUF si l'exécution de la prévision a fait ENTRER ce matériau en stock :
+            // c'est alors un achat, et son paiement ne doit pas le faire ressortir.
+            // Sans ce contrôle, l'entrée automatique était annulée au premier paiement.
+            var motifEntree = PrevisionService.MotifEntreeStock(prevision.Reference);
+            var idMateriau = ligne?.MateriauId;
+            var entreeAuto = idMateriau.HasValue
+                && await _uow.MouvementsMateriau.AnyAsync(m =>
+                       m.MateriauxId == idMateriau.Value && m.Motif == motifEntree, ct);
+
+            if (ligne is not null && ligne.MateriauId.HasValue && ligne.Total > 0 && !entreeAuto)
             {
                 var materiau = await _uow.Materiaux.GetByIdAsync(ligne.MateriauId.Value, ct);
                 if (materiau is not null)

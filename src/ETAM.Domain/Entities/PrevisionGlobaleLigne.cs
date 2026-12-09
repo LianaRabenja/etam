@@ -21,5 +21,12 @@ public class PrevisionGlobaleLigne : BaseEntity
     public decimal PrixUnitaire { get; set; }
     public string? Observation { get; set; }
 
+    /// <summary>
+    /// Matériau suivi en stock (rubrique Approvisionnement). Décoché pour ce qui se
+    /// consomme aussitôt acheté (carburant, nourriture, eau…) : la ligne ne crée pas
+    /// d'article au stock et ses prévisions n'y entrent jamais.
+    /// </summary>
+    public bool Stocke { get; set; } = true;
+
     public decimal Total => Quantite * PrixUnitaire;
 }

@@ -29,6 +29,10 @@ public class BanquesController : Controller
             .Include(c => c.Chantier)
             .OrderByDescending(c => c.Type).ThenBy(c => c.Nom).ToListAsync(ct);
 
+        // Budget Comptes actif : son budget d'exécution s'affiche sur la carte du compte.
+        ViewBag.BudgetComptes = (await _uow.BudgetsComptes.ListAsync(bg => bg.EstActif, ct))
+            .OrderByDescending(bg => bg.Annee).FirstOrDefault();
+
         // Demandes de transfert en attente de validation Administrateur.
         ViewBag.TransfertsEnAttente = await _uow.MouvementsBancaires.Query().AsNoTracking()
             .Include(m => m.CompteBancaire)
@@ -41,6 +45,11 @@ public class BanquesController : Controller
     {
         var compte = await _uow.ComptesBancaires.GetByIdAsync(id, ct);
         if (compte is null) return NotFound();
+
+        // Budget d'exécution du compte : celui du chantier, ou le Budget Comptes.
+        ViewBag.Chantier = compte.ChantierId is long cid ? await _uow.Chantiers.GetByIdAsync(cid, ct) : null;
+        ViewBag.BudgetComptes = (await _uow.BudgetsComptes.ListAsync(bg => bg.EstActif, ct))
+            .OrderByDescending(bg => bg.Annee).FirstOrDefault();
 
         ViewBag.Mouvements = await _uow.MouvementsBancaires.Query().AsNoTracking()
             .Where(m => m.CompteBancaireId == id)

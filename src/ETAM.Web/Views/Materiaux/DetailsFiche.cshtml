@@ -2,7 +2,9 @@
 @{
     ViewData["Title"] = $"Fiche — {Model.Designation}";
     var mouvements = ViewBag.Mouvements as List<ETAM.Domain.Entities.MouvementMateriau> ?? new();
-    var peutModifierArticle = User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Chef de chantier");
+    var peutModifierArticle = User.IsInRole("Administrateur") || User.IsInRole("Correspondant");
+    // Le chef de chantier consulte la fiche ; il n'y saisit rien.
+    var peutSaisir = peutModifierArticle || User.IsInRole("Magasinier");
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -11,8 +13,15 @@
         @if (peutModifierArticle)
         {
             <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-light btn-sm me-1"><i class="fa-solid fa-pen me-1"></i> Modifier l'article</a>
+            <form asp-action="Supprimer" asp-route-id="@Model.Id" method="post" class="d-inline me-1" onsubmit="return confirm('Supprimer cet article du stock, avec tout son historique de mouvements ?')">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i> Supprimer</button>
+            </form>
         }
-        <a asp-action="NouveauMouvement" asp-route-materiauxId="@Model.Id" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> Ajouter des lignes</a>
+        @if (peutSaisir)
+        {
+            <a asp-action="NouveauMouvement" asp-route-materiauxId="@Model.Id" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> Ajouter des lignes</a>
+        }
         <partial name="_BoutonsExport" model='new ETAM.Web.Models.ExportLiens("Materiaux", "ExportFiche", Model.Id)' />
     </div>
 </div>
@@ -60,7 +69,7 @@
                     {
                         <span class="text-muted" title="Créé par une prévision : à corriger depuis la prévision"><i class="fa-solid fa-lock"></i></span>
                     }
-                    else
+                    else if (peutSaisir)
                     {
                         <a asp-action="ModifierMouvement" asp-route-id="@mv.Id" class="btn btn-sm btn-outline-secondary py-0"><i class="fa-solid fa-pen"></i> Modifier</a>
                     }

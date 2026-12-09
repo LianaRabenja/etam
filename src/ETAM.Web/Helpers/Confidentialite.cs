@@ -16,6 +16,14 @@ public static class Confidentialite
     public static bool VoitMontants(this ClaimsPrincipal utilisateur) =>
         utilisateur.IsInRole("Administrateur");
 
+    /// <summary>
+    /// Budgets d'exécution : ce qui a été fléché vers le budget d'un chantier (ou le
+    /// Budget Comptes), ce qui en est dépensé et ce qui reste. Visibles par
+    /// l'Administrateur et le Correspondant — mais pas les soldes des comptes.
+    /// </summary>
+    public static bool VoitBudgetsExecution(this ClaimsPrincipal utilisateur) =>
+        utilisateur.IsInRole("Administrateur") || utilisateur.IsInRole("Correspondant");
+
     /// <summary>Texte affiché à la place d'un montant masqué.</summary>
     public static readonly IHtmlContent Masque = new HtmlString(
         "<span class=\"text-muted fst-italic small\" title=\"Montant visible par l'Administrateur uniquement\">"

@@ -1,4 +1,5 @@
 using ETAM.Domain.Common;
+using ETAM.Domain.Entities;
 using ETAM.Domain.Suivi;
 using Xunit;
 
@@ -124,5 +125,171 @@ public class SuiviPlanTests
     public void Deux_libelles_vides_ne_sont_pas_identiques()
     {
         Assert.False(Texte.Identiques("", "  "));
+    }
+}
+
+/// <summary>
+/// Entrée automatique en stock : retrouver l'article du stock qui correspond à une
+/// ligne de prévision, et refuser ce qui fausserait la fiche.
+/// </summary>
+public class CorrespondanceStockTests
+{
+    private static readonly List<ETAM.Domain.Entities.Materiau> Stock = new()
+    {
+        new() { Id = 1, Designation = "Sable fin", Unite = "m³" },
+        new() { Id = 2, Designation = "Ciment CEM II", Unite = "sac" },
+        new() { Id = 3, Designation = "Fer de 10", Unite = "barre" },
+        new() { Id = 4, Designation = "Fer de 12", Unite = "barre" }
+    };
+
+    [Theory]
+    [InlineData("m3", "m³")]
+    [InlineData("M3", "m³")]
+    [InlineData("sacs", "sac")]
+    [InlineData("Tonnes", "t")]
+    [InlineData("pcs", "u")]
+    public void Les_unites_ecrites_autrement_sont_reconnues(string a, string b)
+    {
+        Assert.True(CorrespondanceStock.MemeUnite(a, b));
+    }
+
+    [Fact]
+    public void Le_sable_en_m3_entre_dans_le_stock_compte_en_m3_exposant()
+    {
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "sable", "m3", null, Stock);
+
+        Assert.Equal(CorrespondanceStock.Raison.Trouve, r.Raison);
+        Assert.Equal(1, r.Materiau!.Id);
+    }
+
+    [Fact]
+    public void Une_unite_vraiment_differente_n_entre_pas()
+    {
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "Ciment CEM II", "t", null, Stock);
+
+        Assert.Equal(CorrespondanceStock.Raison.UniteDifferente, r.Raison);
+    }
+
+    [Fact]
+    public void Deux_articles_ressemblants_ne_sont_pas_choisis_au_hasard()
+    {
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "Fer", "barre", null, Stock);
+
+        Assert.Equal(CorrespondanceStock.Raison.Ambigu, r.Raison);
+    }
+
+    [Fact]
+    public void La_main_d_oeuvre_n_entre_jamais_en_stock()
+    {
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.MainOeuvreEtPrestation, "Sable fin", "m3", null, Stock);
+
+        Assert.Equal(CorrespondanceStock.Raison.PasUnMateriau, r.Raison);
+    }
+}
+
+/// <summary>
+/// Le plan du projet validé prépare le stock du chantier : chaque matériau de la
+/// rubrique Approvisionnement devient un article, sous le même nom.
+/// </summary>
+public class StockDepuisPlanTests
+{
+    private static PrevisionGlobaleLigne L(string rubrique, string designation, string? unite, decimal qte, decimal pu = 1000) =>
+        new() { Rubrique = rubrique, Designation = designation, Unite = unite, Quantite = qte, PrixUnitaire = pu };
+
+    [Fact]
+    public void Les_materiaux_du_plan_sont_crees_dans_le_stock()
+    {
+        var lignes = new[]
+        {
+            L(RubriquesPrevision.Approvisionnement, "Sable fin", "m3", 11),
+            L(RubriquesPrevision.Approvisionnement, "Fer de 10", "barre", 40),
+            L(RubriquesPrevision.MainOeuvreEtPrestation, "Maçon", "j", 20),
+            L(RubriquesPrevision.MaterielEtEngin, "Bétonnière", "j", 5)
+        };
+
+        var bilan = StockDepuisPlan.Preparer(10, lignes, new List<Materiau>());
+
+        Assert.Equal(2, bilan.Crees.Count);
+        var sable = bilan.Crees.Single(m => m.Designation == "Sable fin");
+        Assert.Equal(11m, sable.Besoin);
+        Assert.Equal("m3", sable.Unite);
+        Assert.Equal(10L, sable.ChantierId);
+    }
+
+    [Fact]
+    public void Un_article_deja_en_stock_n_est_pas_cree_deux_fois()
+    {
+        var stock = new List<Materiau>
+        {
+            new() { Id = 1, ChantierId = 10, Categorie = "Agrégats", Designation = "SABLE FIN", Unite = "m³", Besoin = 5 }
+        };
+
+        var bilan = StockDepuisPlan.Preparer(10, new[] { L(RubriquesPrevision.Approvisionnement, "Sable fin", "m3", 11) }, stock);
+
+        Assert.Equal(0, bilan.Crees.Count);
+        Assert.Equal(11m, stock[0].Besoin);
+        Assert.Equal(1, bilan.Besoins.Count);
+    }
+
+    [Fact]
+    public void Deux_lignes_proches_du_plan_donnent_deux_articles()
+    {
+        var lignes = new[]
+        {
+            L(RubriquesPrevision.Approvisionnement, "Sable", "m3", 4),
+            L(RubriquesPrevision.Approvisionnement, "Sable fin", "m3", 11)
+        };
+
+        var bilan = StockDepuisPlan.Preparer(10, lignes, new List<Materiau>());
+
+        Assert.Equal(2, bilan.Crees.Count);
+    }
+
+    [Fact]
+    public void Relancer_ne_change_rien()
+    {
+        var stock = new List<Materiau>();
+        var lignes = new[] { L(RubriquesPrevision.Approvisionnement, "Ciment", "sac", 70) };
+        stock.AddRange(StockDepuisPlan.Preparer(10, lignes, stock).Crees);
+
+        var bilan = StockDepuisPlan.Preparer(10, lignes, stock);
+
+        Assert.True(bilan.Vide);
+    }
+
+    [Fact]
+    public void Une_unite_differente_est_signalee_sans_doublon()
+    {
+        var stock = new List<Materiau>
+        {
+            new() { Id = 1, ChantierId = 10, Categorie = "x", Designation = "Ciment", Unite = "t" }
+        };
+
+        var bilan = StockDepuisPlan.Preparer(10, new[] { L(RubriquesPrevision.Approvisionnement, "Ciment", "sac", 70) }, stock);
+
+        Assert.Equal(0, bilan.Crees.Count);
+        Assert.Equal(1, bilan.Ignores.Count);
+    }
+    [Fact]
+    public void Un_materiau_decoche_n_entre_pas_au_stock()
+    {
+        var carburant = L(RubriquesPrevision.Approvisionnement, "Gasoil", "l", 500);
+        carburant.Stocke = false;
+
+        var bilan = StockDepuisPlan.Preparer(10, new[] { carburant, L(RubriquesPrevision.Approvisionnement, "Ciment", "sac", 70) },
+            new List<Materiau>());
+
+        Assert.Equal(1, bilan.Crees.Count);
+        Assert.Equal("Ciment", bilan.Crees[0].Designation);
+    }
+
+    [Fact]
+    public void Une_prevision_sur_un_materiau_decoche_n_entre_pas_meme_si_l_article_existe()
+    {
+        var stock = new List<Materiau> { new() { Id = 1, ChantierId = 10, Categorie = "x", Designation = "Gasoil", Unite = "l" } };
+
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "Gasoil", "l", null, stock, stocke: false);
+
+        Assert.Equal(CorrespondanceStock.Raison.NonStocke, r.Raison);
     }
 }

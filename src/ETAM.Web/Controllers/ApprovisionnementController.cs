@@ -288,6 +288,8 @@ public class ApprovisionnementController : Controller
         var plans = await SuiviPlanProjet.ChargerAsync(_uow, affecte, ct: ct, exclureApproId: exclureApproId);
         ViewBag.PostesGlobaux = SuiviPlanProjet.Postes(plans);
         ViewBag.RubriquesReste = SuiviPlanProjet.Rubriques(plans);
+        ViewBag.ArticlesStock = await StockPlan.ArticlesAsync(_uow, affecte, ct);
+        ViewBag.PostesHorsStock = await StockPlan.PostesHorsStockAsync(_uow, affecte, ct);
     }
 
     [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]

@@ -13,6 +13,8 @@
     const POSTES = lire('postesGlobaux');
     const RUB_RESTE = lire('rubriquesReste');
     const CATALOGUE = lire('catalogueData');
+    const STOCK = lire('articlesStock');
+    const HORS_STOCK = new Set(lire('postesHorsStock'));
     const INITIALES = lire('lignesData');
 
     const tbody = document.querySelector('#tblLignes tbody');
@@ -76,6 +78,7 @@
                 ${cache('MateriauId', d.MateriauId)}
                 ${cache('DetteFournisseurId', d.DetteFournisseurId)}
                 <div class="js-reste small text-muted mt-1"></div>
+                <div class="js-stock small mt-1"></div>
             </td>
             <td>
                 <input name="Lignes[0].Unite" class="form-control form-control-sm js-unite"
@@ -188,6 +191,79 @@
         recalculer();
     }
 
+    // ---------- Entrée en stock ----------
+    // Même règle que le serveur à l'exécution (CorrespondanceStock) : on annonce
+    // ici l'article qui recevra l'entrée, pour corriger AVANT de valider.
+    const SANS_STOCK = ["Main d'œuvre et prestation", 'Personnel'].map(norm);
+    const APPRO = norm('Approvisionnement');
+
+    function normUnite(u) {
+        let x = norm(String(u || '').replace(/³/g, '3').replace(/²/g, '2')).replace(/ /g, '');
+        if (x.length > 3 && x.endsWith('s')) x = x.slice(0, -1);
+        const syn = {
+            m3: 'm3', mc: 'm3', metrecube: 'm3', metre3: 'm3', m2: 'm2', metrecarre: 'm2',
+            u: 'u', un: 'u', unite: 'u', pce: 'u', piece: 'u', pc: 'u', pcs: 'u', nombre: 'u', nbre: 'u', nb: 'u',
+            t: 't', tonne: 't', tn: 't', kg: 'kg', kilo: 'kg', kilogramme: 'kg',
+            l: 'l', lt: 'l', litre: 'l', j: 'j', jr: 'j', jour: 'j', fft: 'fft', ff: 'fft', forfait: 'fft'
+        };
+        return syn[x] || x;
+    }
+
+    function trouverStock(tr) {
+        const rub = norm(tr.querySelector('.js-rub').value);
+        const d = norm(tr.querySelector('.js-des').value);
+        const unite = tr.querySelector('.js-unite').value.trim();
+        const lien = parseInt(tr.querySelector('[name$=".MateriauId"]')?.value || '0', 10);
+        const poste = parseInt(tr.querySelector('.js-poste').value || '0', 10);
+        if (poste && HORS_STOCK.has(poste)) return { raison: 'hors' };
+        let mat = lien ? STOCK.find(a => a.Id === lien) : null;
+
+        if (!mat) {
+            if (SANS_STOCK.includes(rub)) return { raison: 'pas' };
+            const arts = STOCK.filter(a => a.ChantierId === chantierId());
+            mat = arts.find(a => d && norm(a.Designation) === d);
+            if (!mat && d.length >= 3) {
+                const cands = arts.filter(a => {
+                    const md = norm(a.Designation);
+                    return md.length >= 3 && (md.includes(d) || d.includes(md));
+                });
+                if (cands.length > 1) return { raison: 'ambigu', cands };
+                mat = cands[0];
+            }
+            if (!mat) return { raison: 'absent' };
+        }
+        if (unite && mat.Unite && normUnite(unite) !== normUnite(mat.Unite))
+            return { raison: 'unite', mat };
+        return { raison: 'trouve', mat };
+    }
+
+    function afficherStock(tr, q) {
+        const div = tr.querySelector('.js-stock');
+        const rub = norm(tr.querySelector('.js-rub').value);
+        const des = tr.querySelector('.js-des').value.trim();
+        if (!chantierId() || !des) { div.innerHTML = ''; return; }
+
+        const r = trouverStock(tr);
+        const ico = '<i class="fa-solid fa-boxes-stacked me-1"></i>';
+        let html = '';
+        if (r.raison === 'trouve') {
+            html = `<span class="text-muted">${ico}Entrera en stock : <strong>${esc(r.mat.Designation)}</strong>`
+                 + ` (+${fmtQ(q)} ${esc(r.mat.Unite)})</span>`;
+        } else if (r.raison === 'unite') {
+            html = `<span class="text-warning-emphasis">${ico}N'entrera pas en stock : l'article « ${esc(r.mat.Designation)} »`
+                 + ` est en ${esc(r.mat.Unite)}, pas en ${esc(tr.querySelector('.js-unite').value.trim())}</span>`;
+        } else if (r.raison === 'ambigu') {
+            html = `<span class="text-warning-emphasis">${ico}N'entrera pas en stock : plusieurs articles possibles (`
+                 + r.cands.slice(0, 4).map(a => esc(a.Designation)).join(', ')
+                 + `) — écrivez le nom exact</span>`;
+        } else if (r.raison === 'hors') {
+            html = `<span class="text-muted">${ico}Pas géré en stock (plan du projet)</span>`;
+        } else if (r.raison === 'absent' && rub === APPRO) {
+            html = `<span class="text-muted">${ico}N'entrera pas en stock : aucun article « ${esc(des)} » dans le stock de ce chantier</span>`;
+        }
+        div.innerHTML = html;
+    }
+
     // ---------- Totaux et restes ----------
     // Le reste se lit en QUANTITÉ (« il reste 8 m³ à demander »), pas en Ariary.
     // Texte gris ; rouge seulement quand la demande dépasse le plan.
@@ -238,6 +314,7 @@
                 html = 'Article hors plan du projet';
             }
             info.innerHTML = html;
+            afficherStock(tr, q);
         });
 
         document.getElementById('totalGeneral').textContent = fmt(total) + ' Ar';

@@ -374,6 +374,9 @@ public class PrevisionController : Controller
         var plans = await SuiviPlanProjet.ChargerAsync(_uow, null, exclurePrevisionId, ct);
         ViewBag.PostesGlobaux = SuiviPlanProjet.Postes(plans);
         ViewBag.RubriquesReste = SuiviPlanProjet.Rubriques(plans);
+        // Pour annoncer, sous chaque ligne, l'article du stock qui recevra l'entrée.
+        ViewBag.ArticlesStock = await StockPlan.ArticlesAsync(_uow, null, ct);
+        ViewBag.PostesHorsStock = await StockPlan.PostesHorsStockAsync(_uow, null, ct);
     }
 
     /// <summary>Rattache chaque ligne à son article du plan du projet (voir SuiviPlanProjet).</summary>
@@ -877,7 +880,44 @@ public class PrevisionController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Executer(long id, bool utiliserReserve, CancellationToken ct)
-        => Retour(await _service.ExecuterAsync(id, utiliserReserve, ct));
+    {
+        var resultat = await _service.ExecuterAsync(id, utiliserReserve, ct);
+        if (!resultat.Succeeded) return Retour(resultat);
+
+        // Dire tout de suite ce qui est entré en stock — et surtout ce qui n'y est PAS
+        // entré, et pourquoi (unité différente, article absent du stock...). Avant, une
+        // ligne ignorée l'était en silence et on croyait à un oubli du logiciel.
+        var p = await _uow.Previsions.Query().AsNoTracking()
+            .Include(x => x.Lignes).FirstOrDefaultAsync(x => x.Id == id, ct);
+        var materiaux = p is null ? new List<Materiau>() : await _uow.Materiaux.Query().AsNoTracking()
+            .Where(m => m.ChantierId == p.ChantierId).ToListAsync(ct);
+
+        var postes = p?.Lignes.Where(l => l.PrevisionGlobaleLigneId.HasValue)
+            .Select(l => l.PrevisionGlobaleLigneId!.Value).Distinct().ToList() ?? new List<long>();
+        var horsStock = (await _uow.PrevisionsGlobalesLignes.Query().AsNoTracking()
+            .Where(g => postes.Contains(g.Id) && !g.Stocke).Select(g => g.Id).ToListAsync(ct)).ToHashSet();
+
+        var entres = new List<string>();
+        var nonEntres = new List<string>();
+        foreach (var l in p?.Lignes.Where(l => l.Quantite > 0) ?? Enumerable.Empty<PrevisionLigne>())
+        {
+            var stocke = !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
+            var r = CorrespondanceStock.Trouver(l.Categorie, l.Designation, l.Unite, l.MateriauId, materiaux, stocke);
+            if (r.Raison == CorrespondanceStock.Raison.Trouve && r.Materiau is not null)
+                entres.Add($"{r.Materiau.Designation} +{l.Quantite:#,0.###} {r.Materiau.Unite}");
+            else if (r.Raison is CorrespondanceStock.Raison.UniteDifferente or CorrespondanceStock.Raison.Ambigu
+                     || (r.Raison == CorrespondanceStock.Raison.AbsentDuStock
+                         && Texte.Identiques(l.Categorie, RubriquesPrevision.Approvisionnement)))
+                nonEntres.Add(CorrespondanceStock.Expliquer(r, l.Designation, l.Unite));
+        }
+
+        TempData["Success"] = "Prévision exécutée."
+            + (entres.Count > 0 ? " Entré en stock : " + string.Join(" ; ", entres) + "." : "");
+        if (nonEntres.Count > 0)
+            TempData["Error"] = "Non entré en stock (à saisir par le magasinier ou à corriger) : "
+                                + string.Join(" ; ", nonEntres) + ".";
+        return RedirectToAction(nameof(Details), new { id });
+    }
 
     [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]

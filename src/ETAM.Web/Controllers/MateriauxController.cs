@@ -204,7 +204,7 @@ public class MateriauxController : Controller
     }
 
     // Formulaire d'insertion de plusieurs lignes sur une même fiche (comme sur la fiche manuscrite).
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    [Authorize(Roles = "Administrateur,Correspondant,Magasinier")]
     [HttpGet]
     public async Task<IActionResult> NouveauMouvement(long? materiauxId, CancellationToken ct)
     {
@@ -226,7 +226,7 @@ public class MateriauxController : Controller
         return View(vm);
     }
 
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    [Authorize(Roles = "Administrateur,Correspondant,Magasinier")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> NouveauMouvement(SaisieFicheViewModel model, CancellationToken ct)
@@ -328,7 +328,7 @@ public class MateriauxController : Controller
     }
 
     // Réception de matériel : augmente la quantité reçue + enregistre un mouvement.
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Receptionner(long id, decimal quantite, CancellationToken ct)
@@ -346,7 +346,7 @@ public class MateriauxController : Controller
     }
 
     // Sortie de stock : augmente la quantité utilisée + enregistre un mouvement.
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Sortir(long id, decimal quantite, CancellationToken ct)
@@ -399,6 +399,12 @@ public class MateriauxController : Controller
     }
 
     // ---------------------------------------------------------------------
+    //  Le chef de chantier CONSULTE le stock de son chantier (liste, fiches, mouvements)
+    //  mais n'y saisit rien : entrées, sorties, corrections et articles sont faits par
+    //  le magasinier, le Correspondant ou l'Administrateur.
+    // ---------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------
     //  MODIFICATIONS — article et mouvements
     //  Chaque changement est enregistré dans le journal d'audit (qui, quand,
     //  valeur avant → après) par l'intercepteur d'audit.
@@ -445,7 +451,7 @@ public class MateriauxController : Controller
         return null;
     }
 
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpGet]
     public async Task<IActionResult> Edit(long id, CancellationToken ct)
     {
@@ -461,7 +467,7 @@ public class MateriauxController : Controller
     /// Les quantités reçues et utilisées ne se changent pas ici : elles viennent des
     /// mouvements, qu'on corrige un par un (bouton Modifier de la fiche).
     /// </summary>
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier")]
+    [Authorize(Roles = "Administrateur,Correspondant")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(long id, Materiau model, CancellationToken ct)
@@ -516,7 +522,47 @@ public class MateriauxController : Controller
         return RedirectToAction(nameof(DetailsFiche), new { id });
     }
 
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    /// <summary>
+    /// Supprime un article du stock avec ses mouvements. Suppression logique : rien
+    /// n'est effacé de la base, et l'action est inscrite au journal d'audit.
+    /// </summary>
+    [Authorize(Roles = "Administrateur,Correspondant")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Supprimer(long id, CancellationToken ct)
+    {
+        var mat = await _uow.Materiaux.Query().FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (mat is null) return NotFound();
+        if (await HorsPerimetreAsync(mat)) return Forbid();
+
+        var mouvements = await _uow.MouvementsMateriau.Query()
+            .Where(m => m.MateriauxId == id).ToListAsync(ct);
+        foreach (var mv in mouvements)
+            _uow.MouvementsMateriau.Remove(mv);
+        _uow.Materiaux.Remove(mat);
+        await _uow.SaveChangesAsync(ct);
+        await _alertes.EvaluerAlertesAsync(ct);
+
+        // Un matériau encore coché « Géré en stock » dans le plan reviendrait au prochain
+        // « Mettre à jour le stock » : on le dit tout de suite.
+        var designationsPlan = await _uow.PrevisionsGlobalesLignes.Query().AsNoTracking()
+            .Where(l => l.Stocke && l.PrevisionGlobale.ChantierId == mat.ChantierId
+                        && (l.PrevisionGlobale.Statut == ETAM.Domain.Enums.StatutPrevisionGlobale.ValideeAdministrateur
+                            || l.PrevisionGlobale.Statut == ETAM.Domain.Enums.StatutPrevisionGlobale.MiseEnBanque))
+            .Select(l => new { l.Rubrique, l.Designation }).ToListAsync(ct);
+        var auPlan = designationsPlan.Any(l => ETAM.Domain.Common.StockDepuisPlan.EstAStocker(l.Rubrique)
+                                               && ETAM.Domain.Common.Texte.Identiques(l.Designation, mat.Designation));
+
+        TempData["Success"] = $"Article « {mat.Designation} » supprimé du stock"
+                              + (mouvements.Count > 0 ? $", avec ses {mouvements.Count} mouvement(s)" : "")
+                              + ". La suppression est enregistrée dans le journal d'audit.";
+        if (auPlan)
+            TempData["Error"] = $"« {mat.Designation} » est encore « géré en stock » dans le plan du projet : "
+                                + "il sera recréé au prochain « Mettre à jour le stock ». Décochez la case dans le plan si vous n'en voulez plus.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [Authorize(Roles = "Administrateur,Correspondant,Magasinier")]
     [HttpGet]
     public async Task<IActionResult> ModifierMouvement(long id, CancellationToken ct)
     {
@@ -537,7 +583,7 @@ public class MateriauxController : Controller
     /// recalcule les quantités de l'article et les soldes de toutes les lignes.
     /// Refusé si le stock devient négatif à un moment de la fiche.
     /// </summary>
-    [Authorize(Roles = "Administrateur,Correspondant,Chef de chantier,Magasinier")]
+    [Authorize(Roles = "Administrateur,Correspondant,Magasinier")]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ModifierMouvement(long id, DateTime dateMouvement, decimal quantiteEntree,

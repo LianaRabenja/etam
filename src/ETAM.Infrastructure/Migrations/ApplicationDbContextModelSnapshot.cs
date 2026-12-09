@@ -1463,6 +1463,9 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<decimal>("Quantite")
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<bool>("Stocke")
+                        .HasColumnType("boolean");
+
                     b.Property<uint>("RowVersion")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()

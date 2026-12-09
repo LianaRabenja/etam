@@ -147,7 +147,8 @@ public class PrevisionGlobaleController : Controller
                 Unite = l.Unite,
                 Quantite = l.Quantite,
                 PrixUnitaire = l.PrixUnitaire,
-                Observation = l.Observation
+                Observation = l.Observation,
+                Stocke = l.Stocke
             }).ToList()
         };
         await _uow.PrevisionsGlobales.AddAsync(prev, ct);
@@ -209,7 +210,8 @@ public class PrevisionGlobaleController : Controller
                 {
                     Id = l.Id,
                     Rubrique = l.Rubrique, Designation = l.Designation, Unite = l.Unite,
-                    Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation
+                    Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation,
+                    Stocke = l.Stocke
                 }).ToList()
         };
         return View("Create", dto);
@@ -290,7 +292,8 @@ public class PrevisionGlobaleController : Controller
                 prev.Lignes.Add(new PrevisionGlobaleLigne
                 {
                     Rubrique = d.Rubrique, Designation = d.Designation, Unite = d.Unite,
-                    Quantite = d.Quantite, PrixUnitaire = d.PrixUnitaire, Observation = d.Observation
+                    Quantite = d.Quantite, PrixUnitaire = d.PrixUnitaire, Observation = d.Observation,
+                    Stocke = d.Stocke
                 });
                 continue;
             }
@@ -301,9 +304,18 @@ public class PrevisionGlobaleController : Controller
             existante.Quantite = d.Quantite;
             existante.PrixUnitaire = d.PrixUnitaire;
             existante.Observation = d.Observation;
+            existante.Stocke = d.Stocke;
         }
 
         await _uow.SaveChangesAsync(ct);
+
+        // Plan en vigueur modifié : les nouveaux matériaux rejoignent le stock.
+        StockDepuisPlan.Bilan? stock = null;
+        if (valide)
+        {
+            stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+            await _uow.SaveChangesAsync(ct);
+        }
 
         // Prévenir si une ligne est maintenant sous ce qui a déjà été pris.
         var suivi = await SuiviPlanProjet.ChargerPlanAsync(_uow, id, ct);
@@ -312,10 +324,13 @@ public class PrevisionGlobaleController : Controller
         TempData["Success"] = valide
             ? "Plan du projet modifié. Le changement est enregistré dans le journal d'audit."
             : "Prévision globale modifiée.";
+        if (stock is not null && StockPlan.Resume(stock) is { } rs) TempData["Success"] += " " + rs;
         if (negatifs.Count > 0)
             TempData["Error"] = "Attention : " + string.Join(", ", negatifs.Select(p =>
                 $"« {p.Designation} » est maintenant sous ce qui a déjà été pris "
                 + $"({p.QuantiteConsommee:#,0.###} {p.Unite} pris pour {p.QuantitePrevue:#,0.###} {p.Unite} prévus)"));
+        if (stock is not null && StockPlan.ResumeIgnores(stock) is { } ig)
+            TempData["Error"] = TempData["Error"] is string e && e.Length > 0 ? e + " " + ig : ig;
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -381,7 +396,98 @@ public class PrevisionGlobaleController : Controller
         prev.DateValidationAdmin = DateTime.UtcNow;
         _uow.PrevisionsGlobales.Update(prev);
         await _uow.SaveChangesAsync(ct);
-        TempData["Success"] = "Prévision validée par l'Administrateur. Elle peut être mise en banque.";
+
+        // Le plan est en vigueur : ses matériaux (rubrique Approvisionnement) entrent
+        // dans le stock du chantier, sous le même nom, pour que les prévisions les retrouvent.
+        var stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+        await _uow.SaveChangesAsync(ct);
+
+        TempData["Success"] = "Prévision validée par l'Administrateur. Elle peut être mise en banque."
+                              + (StockPlan.Resume(stock) is { } r ? " " + r : "");
+        if (StockPlan.ResumeIgnores(stock) is { } ign) TempData["Error"] = ign;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    /// <summary>
+    /// Supprime un plan du projet. Le Correspondant supprime ses brouillons et les plans
+    /// refusés ; l'Administrateur, tout plan. Refusé dès qu'un article du plan a servi
+    /// à une prévision réelle ou à une demande de chantier en cours : on supprimerait
+    /// la référence de dépenses déjà engagées. La suppression est logique (rien n'est
+    /// effacé de la base) et inscrite au journal d'audit.
+    /// </summary>
+    [Authorize(Roles = "Administrateur,Correspondant")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Supprimer(long id, CancellationToken ct)
+    {
+        var prev = await _uow.PrevisionsGlobales.Query()
+            .Include(p => p.Lignes).FirstOrDefaultAsync(p => p.Id == id, ct);
+        if (prev is null) return NotFound();
+
+        if (!PeutSupprimer(prev))
+        {
+            TempData["Error"] = "Seul l'Administrateur peut supprimer un plan soumis ou validé.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var ids = prev.Lignes.Select(l => l.Id).ToList();
+        var nbPrevisions = await _uow.PrevisionLignes.Query().AsNoTracking()
+            .Where(pl => pl.PrevisionGlobaleLigneId != null && ids.Contains(pl.PrevisionGlobaleLigneId.Value)
+                         && pl.PrevisionJournaliere.Statut != StatutPrevision.Refusee)
+            .Select(pl => pl.PrevisionJournaliereId).Distinct().CountAsync(ct);
+        var nbDemandes = await _uow.ApprovisionnementLignes.Query().AsNoTracking()
+            .Where(al => al.PrevisionGlobaleLigneId != null && ids.Contains(al.PrevisionGlobaleLigneId.Value)
+                         && al.Approvisionnement.Statut == StatutApprovisionnement.Brouillon)
+            .Select(al => al.ApprovisionnementId).Distinct().CountAsync(ct);
+        var nbPeriodes = await _uow.PrevisionsMensuelles.Query().AsNoTracking()
+            .CountAsync(m => m.PrevisionGlobaleId == id, ct);
+
+        if (nbPrevisions > 0 || nbDemandes > 0 || nbPeriodes > 0)
+        {
+            var motifs = new List<string>();
+            if (nbPrevisions > 0) motifs.Add($"{nbPrevisions} prévision(s) réelle(s)");
+            if (nbDemandes > 0) motifs.Add($"{nbDemandes} demande(s) de chantier en attente");
+            if (nbPeriodes > 0) motifs.Add($"{nbPeriodes} période(s)");
+            TempData["Error"] = "Ce plan ne peut pas être supprimé : il sert déjà à " + string.Join(", ", motifs)
+                                + ". Supprimez-les ou refusez-les d'abord, ou modifiez le plan à la place.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        foreach (var l in prev.Lignes.ToList())
+            _uow.PrevisionsGlobalesLignes.Remove(l);
+        _uow.PrevisionsGlobales.Remove(prev);
+        await _uow.SaveChangesAsync(ct);
+
+        TempData["Success"] = $"Plan du projet {prev.Reference} supprimé. La suppression est enregistrée dans le journal d'audit."
+                              + (EstValide(prev) ? " Les articles déjà créés dans le stock sont conservés." : "");
+        return RedirectToAction(nameof(Index));
+    }
+
+    private bool PeutSupprimer(PrevisionGlobale prev) =>
+        User.IsInRole("Administrateur") || (User.IsInRole("Correspondant") && prev.EstModifiable);
+
+    /// <summary>
+    /// Crée dans le stock du chantier les matériaux du plan qui n'y sont pas encore
+    /// (plans validés avant cette fonction, ou articles supprimés du stock depuis).
+    /// </summary>
+    [Authorize(Roles = "Administrateur,Correspondant")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SynchroniserStock(long id, CancellationToken ct)
+    {
+        var prev = await _uow.PrevisionsGlobales.GetByIdAsync(id, ct);
+        if (prev is null) return NotFound();
+        if (!EstValide(prev))
+        {
+            TempData["Error"] = "Le stock se prépare à partir d'un plan validé par l'Administrateur.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+        await _uow.SaveChangesAsync(ct);
+
+        TempData["Success"] = StockPlan.Resume(stock) ?? "Le stock est déjà à jour avec le plan du projet.";
+        if (StockPlan.ResumeIgnores(stock) is { } ign) TempData["Error"] = ign;
         return RedirectToAction(nameof(Details), new { id });
     }
 

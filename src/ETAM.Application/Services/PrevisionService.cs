@@ -541,14 +541,13 @@ public class PrevisionService : IPrevisionService
     /// Fait entrer en stock les matériaux commandés par la prévision.
     ///
     /// Une ligne entre en stock si elle désigne un matériau qui EXISTE déjà dans le
-    /// stock du même chantier : par le lien direct (MateriauId) ou, à défaut, par la
-    /// même désignation (sans tenir compte des majuscules, accents et espaces).
-    /// Une ligne qui ne correspond à aucun matériau (main d'œuvre, location...) n'a
-    /// rien à faire dans le stock et est ignorée.
+    /// stock du même chantier (voir CorrespondanceStock) : lien direct, même désignation,
+    /// ou désignation proche quand un seul article y ressemble. La main d'œuvre et le
+    /// personnel n'entrent jamais en stock.
     ///
-    /// Si la ligne et la fiche de stock ont chacune une unité et qu'elles diffèrent
-    /// (« t » contre « sac »), on n'entre rien : ajouter 3 tonnes à un stock compté en
-    /// sacs fausserait la fiche. La ligne reste à saisir à la main par le magasinier.
+    /// Si les unités diffèrent vraiment (« t » contre « sac »), on n'entre rien :
+    /// ajouter 3 tonnes à un stock compté en sacs fausserait la fiche. L'Administrateur
+    /// en est averti dans le message affiché après l'exécution.
     ///
     /// Ne sauvegarde pas : appelée dans la transaction de l'exécution.
     /// </summary>
@@ -566,21 +565,31 @@ public class PrevisionService : IPrevisionService
         var motif = MotifEntreeStock(p.Reference);
         var nb = 0;
 
+        // Lignes du plan dont la case « Stock » est décochée (carburant, nourriture…).
+        var postes = lignes.Where(l => l.PrevisionGlobaleLigneId.HasValue)
+            .Select(l => l.PrevisionGlobaleLigneId!.Value).Distinct().ToList();
+        var horsStock = postes.Count == 0
+            ? new HashSet<long>()
+            : (await _uow.PrevisionsGlobalesLignes.Query().AsNoTracking()
+                .Where(g => postes.Contains(g.Id) && !g.Stocke)
+                .Select(g => g.Id).ToListAsync(ct)).ToHashSet();
+
         foreach (var l in lignes)
         {
-            var mat = (l.MateriauId is long id ? materiaux.FirstOrDefault(m => m.Id == id) : null)
-                      ?? materiaux.FirstOrDefault(m => Texte.Identiques(m.Designation, l.Designation));
-            if (mat is null) continue;
-
-            if (!string.IsNullOrWhiteSpace(l.Unite) && !string.IsNullOrWhiteSpace(mat.Unite)
-                && !Texte.Identiques(l.Unite, mat.Unite))
+            // Même règle que le message affiché après l'exécution (CorrespondanceStock) :
+            // « m³ » et « m3 » sont la même unité, « Sable » trouve « Sable fin »,
+            // la main d'œuvre n'entre jamais en stock.
+            var stocke = !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
+            var r = CorrespondanceStock.Trouver(l.Categorie, l.Designation, l.Unite, l.MateriauId, materiaux, stocke);
+            if (r.Raison != CorrespondanceStock.Raison.Trouve || r.Materiau is null)
             {
-                _logger.LogWarning(
-                    "Entrée en stock ignorée pour {Ref} / {Designation} : unité de la prévision « {UniteLigne} » " +
-                    "différente de celle du stock « {UniteStock} ».",
-                    p.Reference, l.Designation, l.Unite, mat.Unite);
+                if (r.Raison is not (CorrespondanceStock.Raison.PasUnMateriau or CorrespondanceStock.Raison.AbsentDuStock
+                                     or CorrespondanceStock.Raison.NonStocke))
+                    _logger.LogWarning("Entrée en stock non faite pour {Ref} : {Raison}.",
+                        p.Reference, CorrespondanceStock.Expliquer(r, l.Designation, l.Unite));
                 continue;
             }
+            var mat = r.Materiau;
 
             mat.QuantiteRecue += l.Quantite;
             _uow.Materiaux.Update(mat);

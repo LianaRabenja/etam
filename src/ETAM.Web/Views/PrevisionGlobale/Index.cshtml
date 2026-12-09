@@ -40,6 +40,13 @@
                     <a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
                 }
                 <a asp-action="Details" asp-route-id="@p.Id" class="btn btn-sm btn-primary"><i class="fa-solid fa-eye me-1"></i> Détail</a>
+                @if (User.IsInRole("Administrateur") || (User.IsInRole("Correspondant") && p.EstModifiable))
+                {
+                    <form asp-action="Supprimer" asp-route-id="@p.Id" method="post" class="d-inline" onsubmit="return confirm('Supprimer ce plan du projet ?')">
+                        @Html.AntiForgeryToken()
+                        <button class="btn btn-sm btn-outline-danger" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+                    </form>
+                }
             </td>
         </tr>
     }

@@ -23,4 +23,7 @@ public class PrevisionGlobaleLigneCreateDto
     public decimal Quantite { get; set; }
     public decimal PrixUnitaire { get; set; }
     public string? Observation { get; set; }
+
+    /// <summary>Matériau suivi en stock (case « Stock » de la rubrique Approvisionnement).</summary>
+    public bool Stocke { get; set; } = true;
 }

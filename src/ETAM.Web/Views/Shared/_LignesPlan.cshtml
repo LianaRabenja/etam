@@ -21,12 +21,16 @@
                  ?? Enumerable.Empty<ETAM.Application.DTOs.PosteGlobalDto>();
     var rubriques = ViewBag.RubriquesReste as IEnumerable<ETAM.Application.DTOs.RubriqueResteDto>
                     ?? Enumerable.Empty<ETAM.Application.DTOs.RubriqueResteDto>();
+    var articlesStock = ViewBag.ArticlesStock as IEnumerable<ETAM.Web.Services.ArticleStockVue>
+                        ?? Enumerable.Empty<ETAM.Web.Services.ArticleStockVue>();
+    var postesHorsStock = ViewBag.PostesHorsStock as IEnumerable<long> ?? Enumerable.Empty<long>();
 }
 
 <h6 class="fw-bold">Lignes</h6>
 <p class="small text-muted mb-2">
     Choisissez la rubrique, puis la désignation : les articles du plan du projet sont proposés en premier.
-    Sous chaque ligne s'affiche la quantité qui reste à demander sur le plan.
+    Sous chaque ligne s'affiche la quantité qui reste à demander sur le plan, et l'article du stock
+    qui recevra l'entrée à l'exécution.
     Le prix d'un article du catalogue est verrouillé.
 </p>
 
@@ -73,6 +77,19 @@
     {
         r.ChantierId, r.Rubrique, r.Prevu, r.Consomme, r.Reste
     }), json))
+</script>
+
+@* Articles du stock : sous chaque ligne, l'article qui recevra l'entrée à l'exécution. *@
+<script id="articlesStock" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(articlesStock.Select(a => new
+    {
+        a.Id, a.ChantierId, a.Designation, a.Unite
+    }), json))
+</script>
+
+@* Lignes du plan dont la case « Stock » est décochée : jamais d'entrée en stock. *@
+<script id="postesHorsStock" type="application/json">
+    @Html.Raw(System.Text.Json.JsonSerializer.Serialize(postesHorsStock))
 </script>
 
 <script id="catalogueData" type="application/json">

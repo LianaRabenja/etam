@@ -95,7 +95,7 @@
 @* Lignes existantes (mode édition) sérialisées pour ré-affichage. *@
 <script id="lignesData" type="application/json">
     @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Lignes.Select(l => new {
-        l.Id, l.Rubrique, l.Designation, l.Unite, l.Quantite, l.PrixUnitaire,
+        l.Id, l.Rubrique, l.Designation, l.Unite, l.Quantite, l.PrixUnitaire, l.Stocke,
         Pris = l.Id is long id && pris.TryGetValue(id, out var ps) ? ps.Consomme : 0m,
         QtePrise = l.Id is long id2 && pris.TryGetValue(id2, out var ps2) ? ps2.QuantiteConsommee : 0m })))
 </script>
@@ -126,6 +126,10 @@
       <td><select name="Lignes[${i}].Rubrique" class="form-select form-select-sm" required>${optionsRubriques(d.Rubrique)}</select></td>
       <td><input name="Lignes[${i}].Designation" class="form-control form-control-sm" value="${esc(d.Designation)}" required>
           ${d.Id ? `<input type="hidden" name="Lignes[${i}].Id" value="${d.Id}">` : ''}
+          <label class="small text-muted mt-1 js-stock-box" title="Décochez pour ce qui se consomme aussitôt acheté (carburant, nourriture, eau…) : pas d'article au stock, pas d'entrée en stock">
+            <input type="hidden" name="Lignes[${i}].Stocke" class="js-stocke" value="${d.Stocke === false ? 'false' : 'true'}">
+            <input type="checkbox" class="form-check-input me-1 js-stocke-cb"${d.Stocke === false ? '' : ' checked'}>Géré en stock
+          </label>
           ${d.Pris > 0 ? `<div class="small text-muted mt-1 js-pris" data-qte="${d.QtePrise}">Déjà pris par les prévisions : ${fmtQ(d.QtePrise)} ${esc(d.Unite)}</div>` : ''}</td>
       <td><input name="Lignes[${i}].Unite" class="form-control form-control-sm" value="${esc(d.Unite)}" placeholder="t, m³..."></td>
       <td><input name="Lignes[${i}].Quantite" type="number" step="0.001" min="0" class="form-control form-control-sm js-q text-end" value="${inv(d.Quantite)||0}"></td>
@@ -136,6 +140,7 @@
           : `<button type="button" class="btn btn-sm btn-outline-danger js-del"><i class="fa-solid fa-trash"></i></button>`}</td>
     </tr>`;
     document.querySelector('#tbl tbody').insertAdjacentHTML('beforeend', r);
+    caseStock(document.querySelector('#tbl tbody').lastElementChild);
     renumeroter();
     recalc();
   }
@@ -148,6 +153,12 @@
       el.name = el.name.replace(/^Lignes\[\d+\]/, 'Lignes[' + n + ']');
     }));
     i = lignes.length;
+  }
+
+  // La case « Géré en stock » ne concerne que les matériaux (rubrique Approvisionnement).
+  function caseStock(tr){
+    const rub = tr.querySelector('select[name$=".Rubrique"]').value;
+    tr.querySelector('.js-stock-box').classList.toggle('d-none', normR(rub) !== normR('Approvisionnement'));
   }
 
   function budgetProjet(){
@@ -191,6 +202,12 @@
   document.getElementById('btnAdd').addEventListener('click', ()=>row());
   document.getElementById('selChantier')?.addEventListener('change', recalc);
   document.addEventListener('click', e=>{ if(e.target.closest('.js-del')){ e.target.closest('tr').remove(); renumeroter(); recalc(); } });
+  document.addEventListener('change', e=>{
+    const tr = e.target.closest('#tbl tbody tr');
+    if(!tr) return;
+    if(e.target.matches('select[name$=".Rubrique"]')) caseStock(tr);
+    if(e.target.classList.contains('js-stocke-cb')) tr.querySelector('.js-stocke').value = e.target.checked ? 'true' : 'false';
+  });
   document.addEventListener('input', e=>{ if(e.target.classList.contains('js-q')||e.target.classList.contains('js-p')) recalc(); });
 
   // Chargement initial : lignes existantes (édition) ou une ligne vide (création).

@@ -1,0 +1,31 @@
+@model (ETAM.Domain.Entities.CompteBancaire Compte, ETAM.Domain.Entities.Chantier? Chantier, ETAM.Domain.Entities.BudgetCompte? BudgetComptes)
+@*
+    Budget d'exécution d'un compte : ce qui a été fléché vers le budget (chantier ou
+    Budget Comptes), ce qui en a été dépensé, et ce qui reste. Visible par
+    l'Administrateur et le Correspondant ; le solde du compte, lui, reste réservé
+    à l'Administrateur.
+*@
+@{
+    decimal? flechee = null, depense = null;
+    if (Model.Compte.Type == ETAM.Domain.Enums.TypeCompteBancaire.Comptes && Model.BudgetComptes is not null)
+    {
+        flechee = Model.BudgetComptes.MontantTransfere;
+        depense = Model.BudgetComptes.MontantConsomme;
+    }
+    else if (Model.Chantier is not null)
+    {
+        flechee = Model.Chantier.MaterielTransfere;
+        depense = Model.Chantier.Consommation;
+    }
+}
+@if (flechee is not null)
+{
+    var reste = flechee.Value - depense!.Value;
+    <div class="rounded p-2 mb-3" style="background:#f8fafc">
+        <div class="small text-muted mb-1"><i class="fa-solid fa-bullseye me-1"></i> Budget d'exécution</div>
+        <div class="d-flex justify-content-between small"><span>Fléché</span><strong>@flechee.Value.ToString("N0") Ar</strong></div>
+        <div class="d-flex justify-content-between small"><span>Dépensé</span><span>@depense.Value.ToString("N0") Ar</span></div>
+        <div class="d-flex justify-content-between small"><span>Reste</span>
+            <strong class="@(reste < 0 ? "text-danger" : "")">@reste.ToString("N0") Ar</strong></div>
+    </div>
+}

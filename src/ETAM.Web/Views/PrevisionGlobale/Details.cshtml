@@ -56,9 +56,25 @@
                 <button class="btn btn-success"><i class="fa-solid fa-building-columns me-1"></i> Activer (budget de référence)</button>
             </form>
         }
+        @if ((isAdmin || isRf) && (Model.Statut == StatutPrevisionGlobale.ValideeAdministrateur || Model.Statut == StatutPrevisionGlobale.MiseEnBanque))
+        {
+            <form asp-action="SynchroniserStock" asp-route-id="@Model.Id" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-light" title="Crée dans le stock du chantier les matériaux (rubrique Approvisionnement) du plan qui n'y sont pas encore, sous le même nom et la même unité">
+                    <i class="fa-solid fa-boxes-stacked me-1"></i> Mettre à jour le stock
+                </button>
+            </form>
+        }
         @if (peutRefuser)
         {
             <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalRefus"><i class="fa-solid fa-xmark me-1"></i> Refuser</button>
+        }
+        @if (isAdmin || (isRf && Model.EstModifiable))
+        {
+            <form asp-action="Supprimer" asp-route-id="@Model.Id" method="post" class="d-inline" onsubmit="return confirm('Supprimer ce plan du projet ?')">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-outline-danger"><i class="fa-solid fa-trash me-1"></i> Supprimer</button>
+            </form>
         }
         <partial name="_BoutonsExport" model='new ETAM.Web.Models.ExportLiens("PrevisionGlobale", "Export", Model.Id)' />
         <a asp-action="Index" class="btn btn-light">Retour</a>
@@ -96,7 +112,12 @@
             @foreach (var l in groupe)
             {
                 <tr>
-                    <td class="fw-semibold">@l.Designation</td>
+                    <td class="fw-semibold">@l.Designation
+                        @if (!l.Stocke && ETAM.Domain.Common.StockDepuisPlan.EstAStocker(l.Rubrique))
+                        {
+                            <span class="small text-muted fw-normal ms-1" title="Pas d'article au stock, pas d'entrée en stock">· pas géré en stock</span>
+                        }
+                    </td>
                     <td class="small text-muted">@l.Unite</td>
                     <td class="text-end">@l.Quantite.ToString("N0")</td>
                     <td class="text-end">@l.PrixUnitaire.ToString("N0")</td>

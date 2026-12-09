@@ -212,6 +212,7 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
         "Designation" => "Désignation",
         "Categorie" => "Catégorie / rubrique",
         "Unite" => "Unité",
+        "Stocke" => "Géré en stock",
         "Quantite" => "Quantité",
         "PrixUnitaire" => "Prix unitaire",
         "PrixUnitaireEstime" => "Prix unitaire",

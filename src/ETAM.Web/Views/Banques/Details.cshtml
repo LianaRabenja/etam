@@ -1,7 +1,9 @@
 @model ETAM.Domain.Entities.CompteBancaire
 @using ETAM.Web.Helpers
 @{ ViewData["Title"] = $"{Model.Banque} — {Model.Nom}";
-   var mvts = ViewBag.Mouvements as List<ETAM.Domain.Entities.MouvementBancaire> ?? new(); }
+   var mvts = ViewBag.Mouvements as List<ETAM.Domain.Entities.MouvementBancaire> ?? new();
+   var chantierDuCompte = ViewBag.Chantier as ETAM.Domain.Entities.Chantier;
+   var budgetComptes = ViewBag.BudgetComptes as ETAM.Domain.Entities.BudgetCompte; }
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div><span class="text-muted">Solde actuel :</span> <strong style="font-size:1.3rem">@User.Montant(Model.Solde, " " + Model.Devise)</strong></div>
     <div>
@@ -17,6 +19,12 @@
         <a asp-action="Index" class="btn btn-light">Retour</a>
     </div>
 </div>
+@if (User.VoitBudgetsExecution())
+{
+    <div style="max-width:420px">
+        <partial name="_BudgetExecution" model="(Model, chantierDuCompte, budgetComptes)" />
+    </div>
+}
 <div class="etam-card p-3">
 <table class="table table-hover align-middle datatable">
     <thead><tr><th>Date</th><th>Type</th><th>Bénéficiaire / Motif</th><th>Réf.</th><th class="text-end">Montant</th>
@@ -36,7 +44,8 @@
             <td class="small">@m.Beneficiaire @(string.IsNullOrEmpty(m.Beneficiaire) ? "" : "· ")@m.Motif</td>
             <td class="small text-muted">@m.Reference</td>
             <td class="text-end fw-semibold @couleur">
-                @if (User.VoitMontants()) { <text>@signe @m.Montant.ToString("N0")</text> } else { @Confidentialite.Masque }
+                @* Un fléchage est un budget d'exécution : visible par le Correspondant. Les autres mouvements, non. *@
+                @if (User.VoitMontants() || (estFlechage && User.VoitBudgetsExecution())) { <text>@signe @m.Montant.ToString("N0")</text> } else { @Confidentialite.Masque }
                 @if (estFlechage) { <div><small class="text-muted">réservé — solde inchangé</small></div> }
             </td>
             @if (User.IsInRole("Administrateur"))

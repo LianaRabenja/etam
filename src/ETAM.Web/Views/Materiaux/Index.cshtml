@@ -34,6 +34,17 @@ else
     <div class="alert alert-warning py-2">Aucun chantier n'existe encore. Créez un chantier avant de saisir du stock.</div>
 }
 
+@{
+    // Le chef de chantier consulte le stock ; il n'y saisit rien.
+    var peutSaisir = User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Magasinier");
+    var peutModifierArticle = User.IsInRole("Administrateur") || User.IsInRole("Correspondant");
+}
+@if (!peutSaisir)
+{
+    <div class="alert alert-info py-2 small"><i class="fa-solid fa-eye me-1"></i>
+        Consultation seule : les entrées et sorties sont saisies par le magasinier.
+        Cliquez sur <i class="fa-solid fa-list"></i> pour voir tous les mouvements d'un article.</div>
+}
 <div class="d-flex justify-content-between align-items-center mb-3">
     <p class="text-muted mb-0">@Model.Count article(s) en stock@(string.IsNullOrEmpty(chantierFiltreNom) ? "" : " — " + chantierFiltreNom)</p>
     @* Créer un article de stock : Administrateur et Correspondant. Le chef de chantier
@@ -86,16 +97,23 @@ else
             <td class="text-end">@m.SeuilMinimal.ToString("N0")</td>
             <td>@Html.Raw(etat)</td>
             <td class="text-end text-nowrap">
+                @if (peutSaisir)
+                {
                 <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalRecep-@m.Id" title="Entrée / réception">
                     <i class="fa-solid fa-arrow-down"></i> Entrée
                 </button>
                 <button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalSortie-@m.Id" title="Sortie de stock">
                     <i class="fa-solid fa-arrow-up"></i> Sortie
                 </button>
+                }
                 <a asp-action="DetailsFiche" asp-route-id="@m.Id" class="btn btn-sm btn-outline-primary" title="Fiche et mouvements"><i class="fa-solid fa-list"></i></a>
-                @if (User.IsInRole("Administrateur") || User.IsInRole("Correspondant") || User.IsInRole("Chef de chantier"))
+                @if (peutModifierArticle)
                 {
                     <a asp-action="Edit" asp-route-id="@m.Id" class="btn btn-sm btn-light"><i class="fa-solid fa-pen me-1"></i> Modifier</a>
+                    <form asp-action="Supprimer" asp-route-id="@m.Id" method="post" class="d-inline" onsubmit="return confirm('Supprimer cet article du stock, avec tout son historique de mouvements ?')">
+                        @Html.AntiForgeryToken()
+                        <button class="btn btn-sm btn-outline-danger" title="Supprimer l'article"><i class="fa-solid fa-trash"></i></button>
+                    </form>
                 }
             </td>
         </tr>
