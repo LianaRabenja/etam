@@ -381,3 +381,24 @@ public class EnveloppeImprevusTests
     }
 }
 
+/// <summary>Remise fournisseur : le prix unitaire gardé est le prix net.</summary>
+public class RemiseTests
+{
+    [Fact]
+    public void Cinq_pieces_a_20833_33_avec_10_pourcent_de_remise()
+    {
+        var net = Remise.Net(20_833.33m, 10);
+        Assert.Equal(18_750.00m, net);
+        Assert.Equal(93_750.00m, 5 * net);
+        Assert.Equal(10_416.65m, Remise.Economie(5, Remise.Avant(20_833.33m, 10), net));
+    }
+
+    [Fact]
+    public void Sans_remise_le_prix_ne_change_pas()
+    {
+        Assert.Equal(20_833.33m, Remise.Net(20_833.33m, 0));
+        Assert.Null(Remise.Avant(20_833.33m, 0));
+        Assert.Equal(0m, Remise.Net(1000m, 150));   // ramenée à 100 %
+    }
+}
+

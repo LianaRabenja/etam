@@ -38,5 +38,8 @@ public class ApprovisionnementLigneCreateDto : ILigneSaisie
 
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }
+
+    /// <summary>Remise en % ; le prix saisi est le prix AVANT remise.</summary>
+    public decimal RemisePourcent { get; set; }
     public string? Observation { get; set; }
 }

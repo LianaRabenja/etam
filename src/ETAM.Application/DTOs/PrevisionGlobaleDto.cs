@@ -26,6 +26,9 @@ public class PrevisionGlobaleLigneCreateDto
     public string? Unite { get; set; }
     public decimal Quantite { get; set; }
     public decimal PrixUnitaire { get; set; }
+
+    /// <summary>Remise en % ; le prix saisi est le prix AVANT remise.</summary>
+    public decimal RemisePourcent { get; set; }
     public string? Observation { get; set; }
 
     /// <summary>Matériau suivi en stock (case « Stock » de la rubrique Approvisionnement).</summary>

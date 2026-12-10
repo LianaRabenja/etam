@@ -37,6 +37,8 @@ public class ApprovisionnementLigneConfiguration : IEntityTypeConfiguration<Appr
         b.Property(x => x.TypeBudget).HasConversion<int>();
         b.Property(x => x.Quantite).HasColumnType("numeric(18,3)");
         b.Property(x => x.PrixUnitaireEstime).HasColumnType("numeric(18,2)");
+        b.Property(x => x.RemisePourcent).HasColumnType("numeric(5,2)");
+        b.Property(x => x.PrixAvantRemise).HasColumnType("numeric(18,2)");
         b.Property(x => x.Observation).HasMaxLength(500);
         b.Property(x => x.Unite).HasMaxLength(20);
 

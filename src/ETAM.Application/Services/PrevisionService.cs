@@ -61,7 +61,9 @@ public class PrevisionService : IPrevisionService
                 DetteFournisseurId = l.DetteFournisseurId,
                 PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 Quantite = l.Quantite,
-                PrixUnitaireEstime = l.PrixUnitaireEstime,
+                PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
+                RemisePourcent = Remise.Borner(l.RemisePourcent),
+                PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
                 Observation = l.Observation
             }).ToList()
         };

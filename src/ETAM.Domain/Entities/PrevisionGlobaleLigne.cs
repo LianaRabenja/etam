@@ -19,6 +19,12 @@ public class PrevisionGlobaleLigne : BaseEntity
     public string? Unite { get; set; }
     public decimal Quantite { get; set; }
     public decimal PrixUnitaire { get; set; }
+
+    /// <summary>Remise fournisseur en % (0 = aucune). Le prix unitaire est le prix NET.</summary>
+    public decimal RemisePourcent { get; set; }
+
+    /// <summary>Prix unitaire avant remise ; null sans remise.</summary>
+    public decimal? PrixAvantRemise { get; set; }
     public string? Observation { get; set; }
 
     /// <summary>

@@ -97,6 +97,11 @@ public class PrevisionGlobaleController : Controller
             new("Total",         l => (l.Quantite * l.PrixUnitaire).ToString("N0"), true)
         };
 
+        // Une colonne « Remise » seulement quand une ligne en a une : prix avant remise − %.
+        if (lignes.Any(l => l.RemisePourcent > 0))
+            cols.Insert(4, new ColonneExport<PrevisionGlobaleLigne>("Remise", l => l.RemisePourcent > 0
+                ? $"{(l.PrixAvantRemise ?? l.PrixUnitaire):#,0.##} − {Remise.Libelle(l.RemisePourcent)}" : "", true));
+
         var budget = prev.Chantier?.BudgetProjet ?? 0m;
         var titre = $"Prévision globale {prev.Reference}";
         var sousTitre = $"{prev.Chantier?.Nom} · {prev.DateCreation:dd/MM/yyyy} · Statut : {prev.Statut}";
@@ -162,7 +167,9 @@ public class PrevisionGlobaleController : Controller
                 Designation = l.Designation,
                 Unite = l.Unite,
                 Quantite = l.Quantite,
-                PrixUnitaire = l.PrixUnitaire,
+                PrixUnitaire = Remise.Net(l.PrixUnitaire, l.RemisePourcent),
+                RemisePourcent = Remise.Borner(l.RemisePourcent),
+                PrixAvantRemise = Remise.Avant(l.PrixUnitaire, l.RemisePourcent),
                 Observation = l.Observation,
                 Stocke = l.Stocke
             }).ToList()
@@ -230,7 +237,8 @@ public class PrevisionGlobaleController : Controller
                 {
                     Id = l.Id,
                     Rubrique = l.Rubrique, Designation = l.Designation, Unite = l.Unite,
-                    Quantite = l.Quantite, PrixUnitaire = l.PrixUnitaire, Observation = l.Observation,
+                    Quantite = l.Quantite, PrixUnitaire = l.PrixAvantRemise ?? l.PrixUnitaire,
+                    RemisePourcent = l.RemisePourcent, Observation = l.Observation,
                     Stocke = l.Stocke
                 }).ToList()
         };
@@ -300,7 +308,7 @@ public class PrevisionGlobaleController : Controller
         // Pour le résumé de la mise à jour : le plan avant et après.
         var avant = prev.Lignes.Select(ResumePlan.Vue).ToList();
         var apres = dto.Lignes.Select(d => new ResumePlan.LigneVue(d.Id ?? 0, d.Rubrique, d.Designation, d.Unite,
-            d.Quantite, d.PrixUnitaire, d.Stocke)).ToList();
+            d.Quantite, Remise.Net(d.PrixUnitaire, d.RemisePourcent), d.Stocke)).ToList();
         var resume = ResumePlan.Comparer(avant, apres);
         if (!string.Equals(prev.Observation ?? "", dto.Observation ?? "", StringComparison.Ordinal))
             resume.Add("Observation modifiée");
@@ -324,7 +332,10 @@ public class PrevisionGlobaleController : Controller
                 prev.Lignes.Add(new PrevisionGlobaleLigne
                 {
                     Rubrique = d.Rubrique, Designation = d.Designation, Unite = d.Unite,
-                    Quantite = d.Quantite, PrixUnitaire = d.PrixUnitaire, Observation = d.Observation,
+                    Quantite = d.Quantite, PrixUnitaire = Remise.Net(d.PrixUnitaire, d.RemisePourcent),
+                    RemisePourcent = Remise.Borner(d.RemisePourcent),
+                    PrixAvantRemise = Remise.Avant(d.PrixUnitaire, d.RemisePourcent),
+                    Observation = d.Observation,
                     Stocke = d.Stocke
                 });
                 continue;
@@ -334,7 +345,9 @@ public class PrevisionGlobaleController : Controller
             existante.Designation = d.Designation;
             existante.Unite = d.Unite;
             existante.Quantite = d.Quantite;
-            existante.PrixUnitaire = d.PrixUnitaire;
+            existante.PrixUnitaire = Remise.Net(d.PrixUnitaire, d.RemisePourcent);
+            existante.RemisePourcent = Remise.Borner(d.RemisePourcent);
+            existante.PrixAvantRemise = Remise.Avant(d.PrixUnitaire, d.RemisePourcent);
             existante.Observation = d.Observation;
             existante.Stocke = d.Stocke;
         }

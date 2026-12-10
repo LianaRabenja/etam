@@ -35,6 +35,12 @@ public class ApprovisionnementLigne : BaseEntity
 
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }
+
+    /// <summary>Remise fournisseur en % (0 = aucune). Le prix unitaire est le prix NET.</summary>
+    public decimal RemisePourcent { get; set; }
+
+    /// <summary>Prix unitaire avant remise ; null sans remise.</summary>
+    public decimal? PrixAvantRemise { get; set; }
     public string? Observation { get; set; }
 
     public decimal Total => Quantite * PrixUnitaireEstime;

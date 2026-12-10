@@ -88,7 +88,7 @@
                             <td class="fw-semibold">@l.Designation</td>
                             <td class="small text-muted">@l.Unite</td>
                             <td class="text-end">@l.Quantite.ToString("#,0.###")</td>
-                            <td class="text-end">@l.PrixUnitaireEstime.ToString("N0")</td>
+                            <td class="text-end">@ETAM.Web.Helpers.RemiseHtml.Prix(l.PrixUnitaireEstime, l.PrixAvantRemise, l.RemisePourcent)</td>
                             <td class="text-end fw-semibold">@l.Total.ToString("N0")</td>
                         </tr>
                     }
@@ -99,6 +99,7 @@
                 <span class="fw-bold">Total de la prévision</span>
                 <span class="fw-bold text-primary">@Model.Total.ToString("N0") Ar</span>
             </div>
+            @ETAM.Web.Helpers.RemiseHtml.Economie(Model.Lignes.Sum(l => ETAM.Domain.Common.Remise.Economie(l.Quantite, l.PrixAvantRemise, l.PrixUnitaireEstime)))
             @if (!string.IsNullOrEmpty(Model.Observation)) { <p class="small text-muted mb-0">@Model.Observation</p> }
             @if (!string.IsNullOrEmpty(Model.MotifRefus)) { <p class="small text-danger mb-0">Motif de refus : @Model.MotifRefus</p> }
         </div>

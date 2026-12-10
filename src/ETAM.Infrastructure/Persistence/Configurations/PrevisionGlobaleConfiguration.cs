@@ -39,6 +39,8 @@ public class PrevisionGlobaleLigneConfiguration : IEntityTypeConfiguration<Previ
         b.Property(x => x.Observation).HasMaxLength(300);
         b.Property(x => x.Quantite).HasColumnType("numeric(18,3)");
         b.Property(x => x.PrixUnitaire).HasColumnType("numeric(18,2)");
+        b.Property(x => x.RemisePourcent).HasColumnType("numeric(5,2)");
+        b.Property(x => x.PrixAvantRemise).HasColumnType("numeric(18,2)");
 
         b.Ignore(x => x.Total);
     }

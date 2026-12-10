@@ -129,7 +129,7 @@
                     </td>
                     <td class="small text-muted">@l.Unite</td>
                     <td class="text-end">@l.Quantite.ToString("N0")</td>
-                    <td class="text-end">@l.PrixUnitaire.ToString("N0")</td>
+                    <td class="text-end">@ETAM.Web.Helpers.RemiseHtml.Prix(l.PrixUnitaire, l.PrixAvantRemise, l.RemisePourcent)</td>
                     <td class="text-end fw-semibold">@l.Total.ToString("N0")</td>
                 </tr>
             }
@@ -150,6 +150,7 @@
     <span class="fw-bold fs-5">Total général du projet</span>
     <span class="fw-bold fs-5 text-primary">@Model.Total.ToString("N0") Ar</span>
 </div>
+@ETAM.Web.Helpers.RemiseHtml.Economie(Model.Lignes.Sum(l => ETAM.Domain.Common.Remise.Economie(l.Quantite, l.PrixAvantRemise, l.PrixUnitaire)))
 
 <partial name="_MisesAJour" model='ViewBag.MisesAJour as IEnumerable<ETAM.Web.Services.MiseAJourPlan>'
          view-data='new ViewDataDictionary(ViewData) { ["Titre"] = "Mises à jour de ce plan" }' />

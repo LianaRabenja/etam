@@ -193,6 +193,12 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<long?>("PrevisionGlobaleLigneId")
                         .HasColumnType("bigint");
 
+                    b.Property<decimal?>("PrixAvantRemise")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("RemisePourcent")
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<decimal>("Quantite")
                         .HasColumnType("numeric(18,3)");
 
@@ -1463,6 +1469,12 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<decimal>("PrixUnitaire")
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal?>("PrixAvantRemise")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("RemisePourcent")
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<decimal>("Quantite")
                         .HasColumnType("numeric(18,3)");
 
@@ -1684,6 +1696,12 @@ namespace ETAM.Infrastructure.Migrations
 
                     b.Property<decimal>("PrixUnitaireEstime")
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal?>("PrixAvantRemise")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("RemisePourcent")
+                        .HasColumnType("numeric(5,2)");
 
                     b.Property<decimal>("Quantite")
                         .HasColumnType("numeric(18,3)");

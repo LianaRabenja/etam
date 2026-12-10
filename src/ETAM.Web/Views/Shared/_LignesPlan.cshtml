@@ -45,15 +45,21 @@
         <th style="width:95px">Unité</th>
         <th style="width:110px">Quantité</th>
         <th style="width:140px">Prix unitaire</th>
+        <th style="width:85px">Remise %</th>
         <th style="width:130px" class="text-end">Total</th>
         <th style="width:40px"></th>
     </tr></thead>
     <tbody></tbody>
     <tfoot>
         <tr>
-            <th colspan="5" class="text-end">Total de la prévision</th>
+            <th colspan="6" class="text-end">Total de la prévision</th>
             <th class="text-end" id="totalGeneral">0</th>
             <th></th>
+        </tr>
+        <tr id="ligneRemises" class="d-none">
+            <td colspan="6" class="text-end small text-muted">dont remises</td>
+            <td class="text-end small text-success" id="totalRemises">0</td>
+            <td></td>
         </tr>
     </tfoot>
 </table>

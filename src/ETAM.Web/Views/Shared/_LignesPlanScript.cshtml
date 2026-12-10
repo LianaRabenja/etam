@@ -30,6 +30,13 @@
         return Number.isFinite(n) ? n : 0;
     }
     const fmt = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(v || 0));
+    // Prix : jusqu'à 2 décimales (20 833,33), pour qu'une remise se calcule juste.
+    const fmtPrix = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v || 0);
+    // Prix après remise, arrondi au centime comme sur le serveur.
+    const prixNet = (prix, remise) => {
+        const r = Math.min(Math.max(remise || 0, 0), 100);
+        return r > 0 ? Math.round(prix * (1 - r / 100) * 100) / 100 : prix;
+    };
     const fmtQ = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(v || 0);
     const norm = t => (t || '').toString().toLowerCase()
         .replace(/œ/g, 'oe').replace(/æ/g, 'ae')
@@ -58,7 +65,7 @@
     function ajouterLigne(d) {
         d = d || {};
         const n = uid++;
-        const prix = d.PrixUnitaireEstime ? fmt(d.PrixUnitaireEstime) : '';
+        const prix = d.PrixUnitaireEstime ? fmtPrix(d.PrixUnitaireEstime) : '';
         const cache = (nom, v) => (v !== null && v !== undefined && v !== '')
             ? `<input type="hidden" name="Lignes[0].${nom}" value="${esc(v)}">` : '';
 
@@ -92,6 +99,10 @@
             <td>
                 <input name="Lignes[0].PrixUnitaireEstime" type="text" inputmode="numeric" autocomplete="off"
                        class="form-control form-control-sm text-end js-prix" value="${prix}" placeholder="0">
+            </td>
+            <td>
+                <input name="Lignes[0].RemisePourcent" type="number" step="0.01" min="0" max="100"
+                       class="form-control form-control-sm text-end js-remise" value="${d.RemisePourcent || 0}">
             </td>
             <td class="text-end fw-semibold js-total">0</td>
             <td>
@@ -182,12 +193,12 @@
             unite.value = (poste && poste.Unite) || (article && article.Unite) || '';
 
         if (article) {
-            prix.value = fmt(article.PrixUnitaire);
+            prix.value = fmtPrix(article.PrixUnitaire);
             verrouillerPrix(tr, true);
         } else {
             verrouillerPrix(tr, false);
             if (poste && lireMontant(prix.value) === 0 && poste.PrixUnitaire > 0)
-                prix.value = fmt(poste.PrixUnitaire);
+                prix.value = fmtPrix(poste.PrixUnitaire);
         }
         recalculer();
     }
@@ -277,7 +288,7 @@
     }
 
     function recalculer() {
-        let total = 0;
+        let total = 0, remises = 0;
         const qteParPoste = {};
         const env = enveloppeImprevus();
         let imprevusSaisis = 0;
@@ -285,7 +296,9 @@
 
         tbody.querySelectorAll('tr').forEach(tr => {
             const q = parseFloat(tr.querySelector('.js-q').value) || 0;
-            const montant = q * lireMontant(tr.querySelector('.js-prix').value);
+            const brut = lireMontant(tr.querySelector('.js-prix').value);
+            const montant = q * prixNet(brut, parseFloat(tr.querySelector('.js-remise').value) || 0);
+            remises += q * brut - montant;
             total += montant;
             tr.querySelector('.js-total').textContent = fmt(montant);
 
@@ -346,6 +359,9 @@
         });
 
         document.getElementById('totalGeneral').textContent = fmt(total) + ' Ar';
+        document.getElementById('ligneRemises')?.classList.toggle('d-none', remises < 0.5);
+        const elR = document.getElementById('totalRemises');
+        if (elR) elR.textContent = '− ' + fmt(remises) + ' Ar';
     }
 
     // ---------- Événements ----------
@@ -381,7 +397,7 @@
     tbody.addEventListener('focusout', e => {
         if (e.target.classList.contains('js-prix')) {
             const v = e.target.value.trim();
-            if (v !== '') e.target.value = fmt(lireMontant(v));
+            if (v !== '') e.target.value = fmtPrix(lireMontant(v));
             recalculer();
         }
     });

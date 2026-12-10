@@ -570,6 +570,11 @@ public class PrevisionController : Controller
             new("Total",         l => (l.Quantite * l.PrixUnitaireEstime).ToString("N0"), true)
         };
         var lignes = p.Lignes.OrderBy(l => l.Id).ToList();
+
+        // Une colonne « Remise » seulement quand une ligne en a une : prix avant remise − %.
+        if (lignes.Any(l => l.RemisePourcent > 0))
+            cols.Insert(4, new ColonneExport<PrevisionLigne>("Remise", l => l.RemisePourcent > 0
+                ? $"{(l.PrixAvantRemise ?? l.PrixUnitaireEstime):#,0.##} − {Remise.Libelle(l.RemisePourcent)}" : "", true));
         var titre = $"Prévision {p.Reference}";
         var sousTitre = $"{p.Chantier?.Nom} · {p.DatePrevision:dd/MM/yyyy} · Statut : {p.Statut}";
 
@@ -783,7 +788,8 @@ public class PrevisionController : Controller
                 Designation = l.Designation, Categorie = l.Categorie, Unite = l.Unite, TypeBudget = l.TypeBudget,
                 MateriauId = l.MateriauId, DetteFournisseurId = l.DetteFournisseurId,
                 PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
-                Quantite = l.Quantite, PrixUnitaireEstime = l.PrixUnitaireEstime, Observation = l.Observation
+                Quantite = l.Quantite, PrixUnitaireEstime = l.PrixAvantRemise ?? l.PrixUnitaireEstime,
+                RemisePourcent = l.RemisePourcent, Observation = l.Observation
             }).ToList()
         };
         return View(dto);
@@ -849,7 +855,10 @@ public class PrevisionController : Controller
             Designation = l.Designation, Categorie = l.Categorie, Unite = l.Unite, TypeBudget = l.TypeBudget,
             MateriauId = l.MateriauId, DetteFournisseurId = l.DetteFournisseurId,
             PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
-            Quantite = l.Quantite, PrixUnitaireEstime = l.PrixUnitaireEstime, Observation = l.Observation
+            Quantite = l.Quantite, PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
+            RemisePourcent = Remise.Borner(l.RemisePourcent),
+            PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
+            Observation = l.Observation
         }).ToList();
 
         _uow.Previsions.Update(p);

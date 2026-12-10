@@ -72,6 +72,9 @@ public class PrevisionLigneCreateDto : ILigneSaisie
     public decimal Quantite { get; set; }
     public decimal PrixUnitaireEstime { get; set; }
 
+    /// <summary>Remise en % ; le prix saisi est le prix AVANT remise.</summary>
+    public decimal RemisePourcent { get; set; }
+
     [StringLength(500)]
     public string? Observation { get; set; }
 }
