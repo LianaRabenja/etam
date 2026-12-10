@@ -82,11 +82,15 @@
                                 }
                             </td>
                             <td class="small text-muted">@p.Unite</td>
-                            <td class="text-end">@Qte(p.QuantitePrevue)</td>
+                            <td class="text-end">@(p.QuantitePrevue > 0 ? Qte(p.QuantitePrevue) : "non fixée")</td>
                             <td class="text-end">@Qte(p.QuantiteConsommee)</td>
                             <td class="text-end">@(p.QuantiteEnCours > 0 ? Qte(p.QuantiteEnCours) : "—")</td>
                             <td class="text-end fw-semibold">
-                                @if (p.QuantiteRestante < 0)
+                                @if (p.QuantitePrevue <= 0)
+                                {
+                                    <span class="text-muted fw-normal">—</span>
+                                }
+                                else if (p.QuantiteRestante < 0)
                                 {
                                     <span class="text-danger">@Qte(p.QuantiteRestante) (dépassé)</span>
                                 }

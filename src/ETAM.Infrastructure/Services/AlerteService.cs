@@ -168,7 +168,7 @@ public class AlerteService : IAlerteService
             // --- 2) Par rubrique (ex : Approvisionnement 40 000 000, Main d'œuvre 10 000 000) ---
             foreach (var rub in g.Lignes.GroupBy(l => l.Rubrique))
             {
-                var prevuRub = rub.Sum(l => l.Total);
+                var prevuRub = g.TotalRubrique(rub.Key);
                 if (prevuRub <= 0) continue;
                 var consommeRub = rub.Sum(l => consommeParLigne.TryGetValue(l.Id, out var v) ? v : 0m);
                 var pctRub = (double)(consommeRub / prevuRub) * 100d;

@@ -306,7 +306,11 @@
                 // 3 t contre 11 m³ ne se compare pas : on le signale sans calculer.
                 const memeUnite = !poste.Unite || !unite || norm(poste.Unite) === norm(unite);
 
-                if (!memeUnite) {
+                if (poste.QuantitePrevue <= 0) {
+                    // Quantité laissée à 0 au plan : on ne la connaît pas d'avance (imprévus…).
+                    // Pas de reste en quantité : l'argent est pris sur l'enveloppe de la rubrique.
+                    html = `« ${nom} » : quantité non fixée au plan — le montant est pris sur l'enveloppe ${esc(poste.Rubrique)}`;
+                } else if (!memeUnite) {
                     html = `Unité différente du plan (${esc(poste.Unite)}) : reste non comparable`;
                 } else {
                     const avant = qteParPoste[posteId] || 0;

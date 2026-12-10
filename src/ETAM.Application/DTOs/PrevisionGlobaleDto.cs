@@ -5,6 +5,10 @@ public class PrevisionGlobaleCreateDto
     public long ChantierId { get; set; }
     public DateTime DateCreation { get; set; } = DateTime.UtcNow;
     public string? Observation { get; set; }
+
+    /// <summary>Montant réservé à toute la rubrique Imprévus (détail compris). 0 = pas d'enveloppe.</summary>
+    public decimal EnveloppeImprevus { get; set; }
+
     public List<PrevisionGlobaleLigneCreateDto> Lignes { get; set; } = new();
 }
 

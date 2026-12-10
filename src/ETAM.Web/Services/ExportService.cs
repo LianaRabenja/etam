@@ -223,10 +223,12 @@ public static byte[] Excel<T>(string nomFeuille,
     public static byte[] PdfParRubrique<T>(string titre, string? sousTitre,
         IEnumerable<T> lignes, Func<T, string> rubrique, Func<T, decimal> montant,
         IList<ColonneExport<T>> colonnes, string libelleTotal, Func<string, int>? ordre = null,
-        string? piedDePage = null, bool paysage = false)
+        string? piedDePage = null, bool paysage = false, Func<string, decimal?>? sousTotalImpose = null)
     {
         var groupes = Grouper(lignes, rubrique, ordre);
-        var totalGeneral = groupes.Sum(g => g.Lignes.Sum(montant));
+        // Sous-total imposé (enveloppe Imprévus) : le détail de la rubrique y est compris.
+        decimal SousTotal(string rub, IEnumerable<T> l) => sousTotalImpose?.Invoke(rub) ?? l.Sum(montant);
+        var totalGeneral = groupes.Sum(g => SousTotal(g.Rubrique, g.Lignes));
 
         var document = Document.Create(container =>
         {
@@ -253,7 +255,10 @@ public static byte[] Excel<T>(string nomFeuille,
                         contenu.Item().PaddingTop(10).PaddingBottom(4).Text(t =>
                         {
                             t.Span(g.Rubrique).Bold().FontSize(11).FontColor(Colors.Grey.Darken4);
-                            t.Span($"  — sous-total {g.Lignes.Sum(montant):N0} Ar").FontSize(9).FontColor(Colors.Grey.Darken1);
+                            t.Span(sousTotalImpose?.Invoke(g.Rubrique) is decimal env
+                                    ? $"  — enveloppe {env:N0} Ar (détail compris : {g.Lignes.Sum(montant):N0} Ar)"
+                                    : $"  — sous-total {g.Lignes.Sum(montant):N0} Ar")
+                                .FontSize(9).FontColor(Colors.Grey.Darken1);
                         });
 
                         contenu.Item().Table(table =>
@@ -315,10 +320,11 @@ public static byte[] Excel<T>(string nomFeuille,
     public static byte[] ExcelParRubrique<T>(string nomFeuille, string titre, string? sousTitre,
         IEnumerable<T> lignes, Func<T, string> rubrique, Func<T, decimal> montant,
         IList<ColonneExport<T>> colonnes, string libelleTotal, Func<string, int>? ordre = null,
-        string? piedDePage = null)
+        string? piedDePage = null, Func<string, decimal?>? sousTotalImpose = null)
     {
         var groupes = Grouper(lignes, rubrique, ordre);
-        var totalGeneral = groupes.Sum(g => g.Lignes.Sum(montant));
+        decimal SousTotal(string rub, IEnumerable<T> l) => sousTotalImpose?.Invoke(rub) ?? l.Sum(montant);
+        var totalGeneral = groupes.Sum(g => SousTotal(g.Rubrique, g.Lignes));
         var nbCol = colonnes.Count;
 
         using var wb = new XLWorkbook();
@@ -344,8 +350,11 @@ public static byte[] Excel<T>(string nomFeuille,
         {
             // Titre de la rubrique et sous-total.
             var titreRub = ws.Range(r, 1, r, nbCol - 1).Merge();
-            titreRub.Value = $"{g.Rubrique} — sous-total";
-            ws.Cell(r, nbCol).Value = g.Lignes.Sum(montant);
+            var envRub = sousTotalImpose?.Invoke(g.Rubrique);
+            titreRub.Value = envRub is decimal
+                ? $"{g.Rubrique} — enveloppe (détail compris : {g.Lignes.Sum(montant):N0} Ar)"
+                : $"{g.Rubrique} — sous-total";
+            ws.Cell(r, nbCol).Value = SousTotal(g.Rubrique, g.Lignes);
             ws.Cell(r, nbCol).Style.NumberFormat.Format = "#,##0";
             var bandeau = ws.Range(r, 1, r, nbCol);
             bandeau.Style.Font.Bold = true;

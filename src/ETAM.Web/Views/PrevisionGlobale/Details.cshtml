@@ -105,7 +105,16 @@
 {
     <div class="etam-card p-3 mb-3">
         <h6 class="fw-bold mb-3"><i class="fa-solid fa-folder-open me-1 text-primary"></i> @groupe.Key
-            <span class="text-muted fw-normal">— sous-total @groupe.Sum(l => l.Total).ToString("N0") Ar</span></h6>
+            @if (Model.EnveloppeImprevus > 0 && ETAM.Domain.Common.Texte.Identiques(groupe.Key, ETAM.Domain.Common.RubriquesPrevision.Imprevus))
+            {
+                var detail = groupe.Sum(l => l.Total);
+                <span class="text-muted fw-normal">— enveloppe @Model.EnveloppeImprevus.ToString("N0") Ar
+                    <span class="small @(detail > Model.EnveloppeImprevus ? "text-danger" : "")">(détail chiffré compris : @detail.ToString("N0") Ar)</span></span>
+            }
+            else
+            {
+                <span class="text-muted fw-normal">— sous-total @groupe.Sum(l => l.Total).ToString("N0") Ar</span>
+            }</h6>
         <table class="table table-sm align-middle mb-0">
             <thead><tr><th>Désignation</th><th>Unité</th><th class="text-end">Quantité</th><th class="text-end">Prix unitaire</th><th class="text-end">Total</th></tr></thead>
             <tbody>
@@ -126,6 +135,14 @@
             }
             </tbody>
         </table>
+    </div>
+}
+
+@if (Model.EnveloppeImprevus > 0 && !Model.Lignes.Any(l => ETAM.Domain.Common.Texte.Identiques(l.Rubrique, ETAM.Domain.Common.RubriquesPrevision.Imprevus)))
+{
+    <div class="etam-card p-3 mb-3">
+        <h6 class="fw-bold mb-0"><i class="fa-solid fa-folder-open me-1 text-primary"></i> Imprévus
+            <span class="text-muted fw-normal">— enveloppe @Model.EnveloppeImprevus.ToString("N0") Ar (sans détail)</span></h6>
     </div>
 }
 

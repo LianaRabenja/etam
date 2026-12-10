@@ -1381,6 +1381,9 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<DateTime?>("DateValidationRf")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("EnveloppeImprevus")
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 

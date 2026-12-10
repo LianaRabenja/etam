@@ -32,7 +32,25 @@ public class PrevisionGlobale : BaseEntity
 
     public ICollection<PrevisionGlobaleLigne> Lignes { get; set; } = new List<PrevisionGlobaleLigne>();
 
-    public decimal Total => Lignes?.Sum(l => l.Total) ?? 0m;
+    /// <summary>
+    /// Montant réservé à TOUTE la rubrique Imprévus. Les lignes d'imprévus (bonbonnes,
+    /// huile…) y sont comprises, même chiffrées : elles ne s'y ajoutent pas.
+    /// 0 = pas d'enveloppe, la rubrique vaut la somme de ses lignes.
+    /// </summary>
+    public decimal EnveloppeImprevus { get; set; }
+
+    /// <summary>Montant prévu d'une rubrique : l'enveloppe pour les Imprévus, sinon la somme des lignes.</summary>
+    public decimal TotalRubrique(string rubrique)
+    {
+        if (EnveloppeImprevus > 0 && Texte.Identiques(rubrique, RubriquesPrevision.Imprevus))
+            return EnveloppeImprevus;
+        return Lignes?.Where(l => Texte.Identiques(l.Rubrique, rubrique)).Sum(l => l.Total) ?? 0m;
+    }
+
+    /// <summary>Somme des lignes, l'enveloppe Imprévus remplaçant le détail des imprévus.</summary>
+    public decimal Total =>
+        (Lignes?.Where(l => !Texte.Identiques(l.Rubrique, RubriquesPrevision.Imprevus)).Sum(l => l.Total) ?? 0m)
+        + TotalRubrique(RubriquesPrevision.Imprevus);
 
     /// <summary>Modifiable tant qu'elle est en brouillon ou refusée.</summary>
     public bool EstModifiable =>

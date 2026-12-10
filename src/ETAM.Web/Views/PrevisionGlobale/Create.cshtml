@@ -66,6 +66,19 @@
         <tbody></tbody>
         <tfoot>
             <tr>
+                <th colspan="5" class="text-end align-middle">
+                    Enveloppe Imprévus
+                    <div class="small fw-normal text-muted">Montant réservé à toute la rubrique Imprévus : les lignes d'imprévus
+                        y sont comprises, même chiffrées. Laissez 0 pour additionner les lignes.</div>
+                </th>
+                <th><input asp-for="EnveloppeImprevus" type="number" step="1" min="0" id="envImprevus"
+                           class="form-control form-control-sm text-end" /></th><th></th>
+            </tr>
+            <tr>
+                <th colspan="5" class="text-end fw-normal text-muted small" id="envDetailLib">Détail chiffré des imprévus</th>
+                <th class="text-end fw-normal small" id="envDetail">0</th><th></th>
+            </tr>
+            <tr>
                 <th colspan="5" class="text-end">Total général</th>
                 <th class="text-end" id="totalGeneral">0</th><th></th>
             </tr>
@@ -168,11 +181,13 @@
   }
 
   function recalc(){
-    let g = 0;
+    let g = 0, imprevus = 0;
     document.querySelectorAll('#tbl tbody tr').forEach(tr=>{
       const q = parseFloat(tr.querySelector('.js-q')?.value)||0;
       const p = parseFloat(tr.querySelector('.js-p')?.value)||0;
-      const t = q*p; g += t;
+      const t = q*p;
+      // Les imprévus sont comptés à part : l'enveloppe, si elle existe, les remplace.
+      if (normR(tr.querySelector('select[name$=".Rubrique"]').value) === normR('Imprévus')) imprevus += t; else g += t;
       tr.querySelector('.js-total').textContent = fmt(t);
       // Une quantité ramenée sous ce qui a déjà été pris laisse un reste négatif.
       const pris = tr.querySelector('.js-pris');
@@ -182,6 +197,20 @@
         pris.classList.toggle('text-muted', q >= dejaPris);
       }
     });
+    const env = parseFloat(document.getElementById('envImprevus').value) || 0;
+    const elD = document.getElementById('envDetail');
+    const elL = document.getElementById('envDetailLib');
+    if (env > 0) {
+      g += env;
+      elL.textContent = 'Détail chiffré des imprévus (compris dans l\'enveloppe)';
+      elD.textContent = fmt(imprevus) + (imprevus > env ? ' — dépasse l\'enveloppe' : '');
+      elD.className = 'text-end small ' + (imprevus > env ? 'text-danger fw-semibold' : 'fw-normal text-muted');
+    } else {
+      g += imprevus;
+      elL.textContent = 'Détail chiffré des imprévus (pas d\'enveloppe : additionné au total)';
+      elD.textContent = fmt(imprevus);
+      elD.className = 'text-end small fw-normal text-muted';
+    }
     document.getElementById('totalGeneral').textContent = fmt(g);
 
     // Écart avec le budget projet du chantier (marché − bénéfice).
@@ -205,10 +234,10 @@
   document.addEventListener('change', e=>{
     const tr = e.target.closest('#tbl tbody tr');
     if(!tr) return;
-    if(e.target.matches('select[name$=".Rubrique"]')) caseStock(tr);
+    if(e.target.matches('select[name$=".Rubrique"]')) { caseStock(tr); recalc(); }
     if(e.target.classList.contains('js-stocke-cb')) tr.querySelector('.js-stocke').value = e.target.checked ? 'true' : 'false';
   });
-  document.addEventListener('input', e=>{ if(e.target.classList.contains('js-q')||e.target.classList.contains('js-p')) recalc(); });
+  document.addEventListener('input', e=>{ if(e.target.classList.contains('js-q')||e.target.classList.contains('js-p')||e.target.id==='envImprevus') recalc(); });
 
   // Chargement initial : lignes existantes (édition) ou une ligne vide (création).
   try{

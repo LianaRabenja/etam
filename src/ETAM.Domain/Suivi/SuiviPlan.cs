@@ -71,7 +71,12 @@ public sealed class RubriqueSuivi
     /// <summary>Lignes de cette rubrique qui ne correspondent à aucun poste du plan.</summary>
     public List<Imputation> HorsPlan { get; } = new();
 
-    public decimal Prevu => Postes.Sum(p => p.Prevu);
+    /// <summary>Montant réservé à la rubrique entière (enveloppe Imprévus) ; null = somme des lignes.</summary>
+    public decimal? Enveloppe { get; set; }
+
+    /// <summary>Somme des lignes chiffrées (comprise dans l'enveloppe quand il y en a une).</summary>
+    public decimal PrevuDetail => Postes.Sum(p => p.Prevu);
+    public decimal Prevu => Enveloppe ?? PrevuDetail;
     public decimal Consomme => Postes.Sum(p => p.Consomme) + HorsPlan.Where(i => !i.EnCours).Sum(i => i.Montant);
     public decimal Reste => Prevu - Consomme;
     public double Pourcentage => Prevu <= 0 ? (Consomme > 0 ? 100 : 0) : (double)(Consomme / Prevu) * 100d;
@@ -101,7 +106,9 @@ public static class CalculSuiviPlan
     /// apparaît « hors plan », mais elle fait bien baisser le reste de la rubrique.
     /// Une ligne d'un chantier qui n'a aucun plan n'est rattachée à rien.
     /// </summary>
-    public static List<PlanSuivi> Calculer(IEnumerable<PosteSource> postes, IEnumerable<Imputation> imputations)
+    /// <param name="enveloppesImprevus">Par plan : montant réservé à toute la rubrique Imprévus.</param>
+    public static List<PlanSuivi> Calculer(IEnumerable<PosteSource> postes, IEnumerable<Imputation> imputations,
+        IReadOnlyDictionary<long, decimal>? enveloppesImprevus = null)
     {
         var plans = new List<PlanSuivi>();
         var parPoste = new Dictionary<long, PosteSuivi>();
@@ -135,6 +142,17 @@ public static class CalculSuiviPlan
                     parPoste[p.Id] = ps;
                 }
                 plan.Rubriques.Add(rub);
+            }
+
+            if (enveloppesImprevus is not null && enveloppesImprevus.TryGetValue(plan.PlanId, out var env) && env > 0)
+            {
+                var imp = plan.Rubriques.FirstOrDefault(r => Texte.Identiques(r.Nom, RubriquesPrevision.Imprevus));
+                if (imp is null)
+                {
+                    imp = new RubriqueSuivi { Nom = RubriquesPrevision.Imprevus };
+                    plan.Rubriques.Add(imp);
+                }
+                imp.Enveloppe = env;
             }
             plans.Add(plan);
         }

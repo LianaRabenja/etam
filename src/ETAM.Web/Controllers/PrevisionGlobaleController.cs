@@ -81,6 +81,13 @@ public class PrevisionGlobaleController : Controller
 
         // Même présentation que la fiche : un bloc par rubrique avec son sous-total.
         var lignes = prev.Lignes.OrderBy(l => l.Id).ToList();
+        // Enveloppe Imprévus sans aucune ligne d'imprévu : une ligne pour la montrer.
+        if (prev.EnveloppeImprevus > 0 && !lignes.Any(l => Texte.Identiques(l.Rubrique, RubriquesPrevision.Imprevus)))
+            lignes.Add(new PrevisionGlobaleLigne
+            {
+                Rubrique = RubriquesPrevision.Imprevus, Designation = "Enveloppe imprévus", Unite = "fft",
+                Quantite = 1, PrixUnitaire = prev.EnveloppeImprevus
+            });
         var cols = new List<ColonneExport<PrevisionGlobaleLigne>>
         {
             new("Désignation",   l => l.Designation),
@@ -98,16 +105,21 @@ public class PrevisionGlobaleController : Controller
             ? $"Budget projet (marché − bénéfice) : {budget:N0} Ar · Écart : {budget - prev.Total:N0} Ar"
             : null;
 
+        // Enveloppe Imprévus : sous-total de la rubrique, le détail y est compris.
+        Func<string, decimal?>? enveloppe = prev.EnveloppeImprevus > 0
+            ? rub => Texte.Identiques(rub, RubriquesPrevision.Imprevus) ? prev.EnveloppeImprevus : null
+            : null;
+
         var nom = $"PrevisionGlobale_{prev.Reference}".Replace(' ', '_');
         if (format == "excel")
             return File(ExportService.ExcelParRubrique("Plan du projet", titre, sousTitre, lignes,
                     l => l.Rubrique, l => l.Quantite * l.PrixUnitaire, cols, "Total général du projet",
-                    piedDePage: pied),
+                    piedDePage: pied, sousTotalImpose: enveloppe),
                 ExportService.MimeExcel, ExportService.NomFichier(nom, "xlsx"));
 
         return File(ExportService.PdfParRubrique(titre, sousTitre, lignes,
                 l => l.Rubrique, l => l.Quantite * l.PrixUnitaire, cols, "Total général du projet",
-                piedDePage: pied),
+                piedDePage: pied, sousTotalImpose: enveloppe),
             ExportService.MimePdf, ExportService.NomFichier(nom, "pdf"));
     }
 
@@ -143,6 +155,7 @@ public class PrevisionGlobaleController : Controller
             Reference = $"PGLOB-{chantier.Code}-{dto.DateCreation:yyyyMMdd}-{DateTime.UtcNow.Ticks % 10000:D4}",
             Statut = StatutPrevisionGlobale.Brouillon,
             Observation = dto.Observation,
+            EnveloppeImprevus = Math.Max(0, dto.EnveloppeImprevus),
             Lignes = dto.Lignes.Select(l => new PrevisionGlobaleLigne
             {
                 Rubrique = l.Rubrique,
@@ -210,6 +223,7 @@ public class PrevisionGlobaleController : Controller
             ChantierId = prev.ChantierId,
             DateCreation = prev.DateCreation,
             Observation = prev.Observation,
+            EnveloppeImprevus = prev.EnveloppeImprevus,
             Lignes = prev.Lignes
                 .OrderBy(l => RubriquesPrevision.Ordre(l.Rubrique)).ThenBy(l => l.Id)
                 .Select(l => new PrevisionGlobaleLigneCreateDto
@@ -290,8 +304,12 @@ public class PrevisionGlobaleController : Controller
         var resume = ResumePlan.Comparer(avant, apres);
         if (!string.Equals(prev.Observation ?? "", dto.Observation ?? "", StringComparison.Ordinal))
             resume.Add("Observation modifiée");
+        dto.EnveloppeImprevus = Math.Max(0, dto.EnveloppeImprevus);
+        if (prev.EnveloppeImprevus != dto.EnveloppeImprevus)
+            resume.Add($"{ResumePlan.MarqueMontant}Enveloppe Imprévus : {prev.EnveloppeImprevus:#,0} Ar → {dto.EnveloppeImprevus:#,0} Ar");
 
         prev.ChantierId = dto.ChantierId;
+        prev.EnveloppeImprevus = dto.EnveloppeImprevus;
         prev.DateCreation = dto.DateCreation;
         prev.Observation = dto.Observation;
 
@@ -342,7 +360,7 @@ public class PrevisionGlobaleController : Controller
         // Prévenir si une ligne est maintenant sous ce qui a déjà été pris.
         var suivi = await SuiviPlanProjet.ChargerPlanAsync(_uow, id, ct);
         var negatifs = suivi?.Rubriques.SelectMany(r => r.Postes)
-            .Where(p => p.QuantiteConsommee > p.QuantitePrevue).ToList() ?? new();
+            .Where(p => p.QuantitePrevue > 0 && p.QuantiteConsommee > p.QuantitePrevue).ToList() ?? new();
         TempData["Success"] = valide
             ? "Plan du projet modifié. Le changement est enregistré dans le journal d'audit."
             : "Prévision globale modifiée.";

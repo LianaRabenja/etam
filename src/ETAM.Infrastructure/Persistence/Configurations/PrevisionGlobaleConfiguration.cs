@@ -13,6 +13,7 @@ public class PrevisionGlobaleConfiguration : IEntityTypeConfiguration<PrevisionG
         b.Property(x => x.Reference).HasMaxLength(60).IsRequired();
         b.Property(x => x.Observation).HasMaxLength(500);
         b.Property(x => x.MotifRefus).HasMaxLength(500);
+        b.Property(x => x.EnveloppeImprevus).HasColumnType("numeric(18,2)");
 
         b.HasOne(x => x.Chantier).WithMany()
             .HasForeignKey(x => x.ChantierId).OnDelete(DeleteBehavior.Cascade);

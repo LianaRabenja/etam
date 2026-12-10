@@ -323,3 +323,61 @@ public class ResumePlanTests
     }
 }
 
+/// <summary>
+/// Enveloppe Imprévus : un montant pour toute la rubrique, dans lequel les lignes
+/// d'imprévus sont comprises, même chiffrées.
+/// </summary>
+public class EnveloppeImprevusTests
+{
+    private static PrevisionGlobaleLigne L(string rub, string des, decimal q, decimal pu) =>
+        new() { Rubrique = rub, Designation = des, Quantite = q, PrixUnitaire = pu };
+
+    [Fact]
+    public void Les_imprevus_chiffres_sont_compris_dans_l_enveloppe()
+    {
+        var plan = new PrevisionGlobale
+        {
+            EnveloppeImprevus = 20_000_000,
+            Lignes =
+            {
+                L(RubriquesPrevision.Approvisionnement, "Ciment", 100, 30_000),   //  3 000 000
+                L(RubriquesPrevision.Imprevus, "Huile béton", 4, 500_000),        //  2 000 000, compris
+                L(RubriquesPrevision.Imprevus, "Bonbonne", 2, 0)
+            }
+        };
+
+        Assert.Equal(20_000_000m, plan.TotalRubrique(RubriquesPrevision.Imprevus));
+        Assert.Equal(23_000_000m, plan.Total);
+    }
+
+    [Fact]
+    public void Sans_enveloppe_les_imprevus_s_additionnent()
+    {
+        var plan = new PrevisionGlobale { Lignes = { L(RubriquesPrevision.Imprevus, "Huile béton", 4, 500_000) } };
+        Assert.Equal(2_000_000m, plan.Total);
+    }
+
+    [Fact]
+    public void Le_suivi_prend_l_enveloppe_comme_prevu_de_la_rubrique()
+    {
+        var postes = new[]
+        {
+            new PosteSource(1, 1, "PGLOB-1", 10, "NOSY BE", RubriquesPrevision.Imprevus, "Huile béton", "fût", 4, 500_000),
+            new PosteSource(2, 1, "PGLOB-1", 10, "NOSY BE", RubriquesPrevision.Imprevus, "Bonbonne", "u", 2, 0)
+        };
+        var lignes = new[]
+        {
+            new Imputation(1, 101, "PREV-1", new DateTime(2026, 12, 1), 10, 2, RubriquesPrevision.Imprevus, "Bonbonne", "u", 1, 85_000),
+            new Imputation(2, 102, "PREV-2", new DateTime(2026, 12, 2), 10, null, RubriquesPrevision.Imprevus, "Bâche", "u", 3, 60_000)
+        };
+
+        var rub = CalculSuiviPlan.Calculer(postes, lignes, new Dictionary<long, decimal> { [1] = 20_000_000 })
+            .Single().Rubriques.Single();
+
+        Assert.Equal(20_000_000m, rub.Prevu);
+        Assert.Equal(2_000_000m, rub.PrevuDetail);
+        Assert.Equal(145_000m, rub.Consomme);
+        Assert.Equal(19_855_000m, rub.Reste);
+    }
+}
+

@@ -37,7 +37,7 @@ public static class SuiviPlanProjet
 
         var postes = await LirePostesAsync(q, ct);
         var imputations = await LireImputationsAsync(uow, postes, exclurePrevisionId, exclureApproId, ct);
-        return CalculSuiviPlan.Calculer(postes, imputations);
+        return CalculSuiviPlan.Calculer(postes, imputations, await LireEnveloppesAsync(uow, postes, ct));
     }
 
     /// <summary>
@@ -64,7 +64,18 @@ public static class SuiviPlanProjet
             imputations = imputations.Where(i => i.PosteId is long id && ids.Contains(id)).ToList();
         }
 
-        return CalculSuiviPlan.Calculer(postes, imputations).FirstOrDefault();
+        return CalculSuiviPlan.Calculer(postes, imputations, await LireEnveloppesAsync(uow, postes, ct)).FirstOrDefault();
+    }
+
+    /// <summary>Enveloppe Imprévus de chaque plan lu (seulement celles renseignées).</summary>
+    private static async Task<Dictionary<long, decimal>> LireEnveloppesAsync(IUnitOfWork uow,
+        IEnumerable<PosteSource> postes, CancellationToken ct)
+    {
+        var ids = postes.Select(p => p.PlanId).Distinct().ToList();
+        if (ids.Count == 0) return new();
+        return await uow.PrevisionsGlobales.Query().AsNoTracking()
+            .Where(p => ids.Contains(p.Id) && p.EnveloppeImprevus > 0)
+            .ToDictionaryAsync(p => p.Id, p => p.EnveloppeImprevus, ct);
     }
 
     /// <summary>Postes à plat, pour la saisie d'une prévision réelle.</summary>
