@@ -1,4 +1,5 @@
 using ETAM.Application.Interfaces;
+using ETAM.Domain.Common;
 using ETAM.Domain.Entities;
 using ETAM.Domain.Enums;
 using ETAM.Infrastructure.Persistence;
@@ -127,6 +128,11 @@ public class AlerteService : IAlerteService
                      || p.Statut == StatutPrevisionGlobale.MiseEnBanque)
             .ToListAsync(ct);
 
+        // Les dépenses hors plan (article tapé librement : imprévu, matériau non prévu…)
+        // comptent dans leur rubrique et dans le budget du chantier — une seule fois par
+        // chantier, même s'il a plusieurs plans actifs.
+        var chantiersHorsPlanComptes = new HashSet<long>();
+
         foreach (var g in globales)
         {
             var nomChantier = g.Chantier?.Nom ?? "chantier";
@@ -144,6 +150,24 @@ public class AlerteService : IAlerteService
                 .GroupBy(pl => pl.PrevisionGlobaleLigneId!.Value)
                 .Select(grp => new { LigneId = grp.Key, Total = grp.Sum(x => x.Quantite * x.PrixUnitaireEstime) })
                 .ToDictionaryAsync(x => x.LigneId, x => x.Total, ct);
+
+            var horsPlanParRubrique = new Dictionary<string, decimal>();
+            if (chantiersHorsPlanComptes.Add(g.ChantierId))
+            {
+                var horsPlan = await _context.PrevisionLignes
+                    .Where(pl => pl.PrevisionGlobaleLigneId == null
+                              && pl.PrevisionJournaliere.ChantierId == g.ChantierId
+                              && (pl.PrevisionJournaliere.Statut == StatutPrevision.Executee
+                               || pl.PrevisionJournaliere.Statut == StatutPrevision.RapportSoumis
+                               || pl.PrevisionJournaliere.Statut == StatutPrevision.Cloturee))
+                    .GroupBy(pl => pl.Categorie)
+                    .Select(grp => new { Rubrique = grp.Key, Total = grp.Sum(x => x.Quantite * x.PrixUnitaireEstime) })
+                    .ToListAsync(ct);
+                foreach (var h in horsPlan)
+                    horsPlanParRubrique[h.Rubrique ?? ""] = h.Total;
+            }
+            decimal HorsPlan(string rubrique) =>
+                horsPlanParRubrique.Where(h => Texte.Identiques(h.Key, rubrique)).Sum(h => h.Value);
 
             // --- 1) Par ligne prévue (ex : Ciment 2 100 000) ---
             foreach (var l in g.Lignes)
@@ -170,7 +194,8 @@ public class AlerteService : IAlerteService
             {
                 var prevuRub = g.TotalRubrique(rub.Key);
                 if (prevuRub <= 0) continue;
-                var consommeRub = rub.Sum(l => consommeParLigne.TryGetValue(l.Id, out var v) ? v : 0m);
+                var consommeRub = rub.Sum(l => consommeParLigne.TryGetValue(l.Id, out var v) ? v : 0m)
+                                  + HorsPlan(rub.Key);
                 var pctRub = (double)(consommeRub / prevuRub) * 100d;
 
                 if (pctRub >= 100)
@@ -189,7 +214,7 @@ public class AlerteService : IAlerteService
             var prevuTotal = g.Total;
             if (prevuTotal > 0)
             {
-                var consommeTotal = consommeParLigne.Values.Sum();
+                var consommeTotal = consommeParLigne.Values.Sum() + horsPlanParRubrique.Values.Sum();
                 var pctTotal = (double)(consommeTotal / prevuTotal) * 100d;
 
                 if (pctTotal >= 100)

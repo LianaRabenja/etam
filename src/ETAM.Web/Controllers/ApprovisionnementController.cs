@@ -372,6 +372,7 @@ public class ApprovisionnementController : Controller
                 Quantite = l.Quantite,
                 PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
                 RemisePourcent = Remise.Borner(l.RemisePourcent),
+                Stocke = l.Stocke,
                 PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
                 Observation = l.Observation
             }).ToList()
@@ -439,6 +440,7 @@ public class ApprovisionnementController : Controller
                 Quantite = l.Quantite,
                 PrixUnitaireEstime = l.PrixAvantRemise ?? l.PrixUnitaireEstime,
                 RemisePourcent = l.RemisePourcent,
+                Stocke = l.Stocke,
                 Observation = l.Observation
             }).ToList()
         };
@@ -529,6 +531,7 @@ public class ApprovisionnementController : Controller
             Quantite = l.Quantite,
             PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
             RemisePourcent = Remise.Borner(l.RemisePourcent),
+            Stocke = l.Stocke,
             PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
             Observation = l.Observation
         }).ToList();
@@ -609,6 +612,7 @@ public class ApprovisionnementController : Controller
                 Quantite = l.Quantite,
                 PrixUnitaireEstime = l.PrixAvantRemise ?? l.PrixUnitaireEstime,
                 RemisePourcent = l.RemisePourcent,
+                Stocke = l.Stocke,
                 Observation = l.Observation
             }).ToList()
         };

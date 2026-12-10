@@ -41,5 +41,8 @@ public class ApprovisionnementLigneCreateDto : ILigneSaisie
 
     /// <summary>Remise en % ; le prix saisi est le prix AVANT remise.</summary>
     public decimal RemisePourcent { get; set; }
+
+    /// <summary>Case « En stock » de la ligne (rubrique Approvisionnement).</summary>
+    public bool Stocke { get; set; } = true;
     public string? Observation { get; set; }
 }

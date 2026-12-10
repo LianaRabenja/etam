@@ -85,7 +85,13 @@
                 ${cache('MateriauId', d.MateriauId)}
                 ${cache('DetteFournisseurId', d.DetteFournisseurId)}
                 <div class="js-reste small text-muted mt-1"></div>
-                <div class="js-stock small mt-1"></div>
+                <div class="small mt-1 d-flex flex-wrap align-items-center gap-2">
+                    <label class="text-muted mb-0 js-stock-box" title="Décochez pour un matériau sans stock (consommé aussitôt)">
+                        <input type="hidden" name="Lignes[0].Stocke" class="js-stocke" value="${d.Stocke === false ? 'false' : 'true'}">
+                        <input type="checkbox" class="form-check-input me-1 js-stocke-cb"${d.Stocke === false ? '' : ' checked'}>En stock
+                    </label>
+                    <div class="js-stock"></div>
+                </div>
                 <div class="js-env small mt-1"></div>
             </td>
             <td>
@@ -228,6 +234,7 @@
         const lien = parseInt(tr.querySelector('[name$=".MateriauId"]')?.value || '0', 10);
         const poste = parseInt(tr.querySelector('.js-poste').value || '0', 10);
         if (poste && HORS_STOCK.has(poste)) return { raison: 'hors' };
+        if (tr.querySelector('.js-stocke').value === 'false') return { raison: 'decoche' };
         let mat = lien ? STOCK.find(a => a.Id === lien) : null;
 
         if (!mat) {
@@ -253,6 +260,17 @@
         const div = tr.querySelector('.js-stock');
         const rub = norm(tr.querySelector('.js-rub').value);
         const des = tr.querySelector('.js-des').value.trim();
+
+        // Case « En stock » : seulement pour les matériaux (Approvisionnement). Un article
+        // que le plan déclare « pas géré en stock » la garde décochée.
+        const box = tr.querySelector('.js-stock-box');
+        const cb = tr.querySelector('.js-stocke-cb');
+        const poste = parseInt(tr.querySelector('.js-poste').value || '0', 10);
+        const horsPlanStock = poste && HORS_STOCK.has(poste);
+        box.classList.toggle('d-none', rub !== APPRO);
+        if (horsPlanStock) { cb.checked = false; tr.querySelector('.js-stocke').value = 'false'; }
+        cb.disabled = !!horsPlanStock;
+
         if (!chantierId() || !des) { div.innerHTML = ''; return; }
 
         const r = trouverStock(tr);
@@ -269,9 +287,13 @@
                  + r.cands.slice(0, 4).map(a => esc(a.Designation)).join(', ')
                  + `) — écrivez le nom exact</span>`;
         } else if (r.raison === 'hors') {
-            html = `<span class="text-muted">${ico}Pas géré en stock (plan du projet)</span>`;
+            html = `<span class="text-muted">Pas géré en stock (plan du projet)</span>`;
+        } else if (r.raison === 'decoche') {
+            html = '';
         } else if (r.raison === 'absent' && rub === APPRO) {
-            html = `<span class="text-muted">${ico}N'entrera pas en stock : aucun article « ${esc(des)} » dans le stock de ce chantier</span>`;
+            const u = tr.querySelector('.js-unite').value.trim();
+            html = `<span class="text-primary">${ico}Sera créé dans le stock à l'exécution : <strong>${esc(des)}</strong>`
+                 + ` (+${fmtQ(q)}${u ? ' ' + esc(u) : ''})</span>`;
         }
         div.innerHTML = html;
     }
@@ -379,6 +401,10 @@
         if (!tr) return;
         if (e.target.classList.contains('js-rub')) { remplirListe(tr); surDesignation(tr); }
         else if (e.target.classList.contains('js-des')) surDesignation(tr);
+        else if (e.target.classList.contains('js-stocke-cb')) {
+            tr.querySelector('.js-stocke').value = e.target.checked ? 'true' : 'false';
+            recalculer();
+        }
         else recalculer();
     });
 

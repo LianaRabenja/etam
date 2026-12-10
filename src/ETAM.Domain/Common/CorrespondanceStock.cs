@@ -103,8 +103,32 @@ public static class CorrespondanceStock
     {
         Raison.AbsentDuStock => $"« {designation} » : aucun article de ce nom dans le stock du chantier",
         Raison.Ambigu => $"« {designation} » : plusieurs articles du stock y ressemblent, précisez la désignation",
-        Raison.NonStocke => $"« {designation} » : pas géré en stock (plan du projet)",
+        Raison.NonStocke => $"« {designation} » : pas géré en stock",
         Raison.UniteDifferente => $"« {designation} » : unité « {unite} » différente de celle du stock « {r.Materiau?.Unite} »",
         _ => $"« {designation} »"
     };
+
+    /// <summary>
+    /// Matériau de la rubrique Approvisionnement absent du stock du chantier : il est
+    /// créé dans le stock à l'exécution de la prévision (même nom, même unité). Jamais
+    /// quand le nom ressemble à plusieurs articles ou que l'unité diffère : on
+    /// créerait un doublon.
+    /// </summary>
+    public static bool ACreer(Resultat r, string? rubrique) =>
+        r.Raison == Raison.AbsentDuStock && Texte.Identiques(rubrique, RubriquesPrevision.Approvisionnement);
+
+    /// <summary>Nouvel article du stock pour une ligne de prévision hors stock.</summary>
+    public static Materiau NouvelArticle(long chantierId, string designation, string? unite, decimal prixUnitaire, decimal quantite)
+    {
+        var u = string.IsNullOrWhiteSpace(unite) ? "u" : unite.Trim();
+        return new Materiau
+        {
+            ChantierId = chantierId,
+            Categorie = RubriquesPrevision.Approvisionnement,
+            Designation = designation.Trim(),
+            Unite = u.Length > 20 ? u[..20] : u,
+            PrixUnitaire = prixUnitaire,
+            Besoin = quantite
+        };
+    }
 }

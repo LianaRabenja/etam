@@ -63,6 +63,7 @@ public class PrevisionService : IPrevisionService
                 Quantite = l.Quantite,
                 PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
                 RemisePourcent = Remise.Borner(l.RemisePourcent),
+                Stocke = l.Stocke,
                 PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
                 Observation = l.Observation
             }).ToList()
@@ -562,7 +563,6 @@ public class PrevisionService : IPrevisionService
         var materiaux = await _uow.Materiaux.Query()
             .Where(m => m.ChantierId == p.ChantierId)
             .ToListAsync(ct);
-        if (materiaux.Count == 0) return 0;
 
         var motif = MotifEntreeStock(p.Reference);
         var nb = 0;
@@ -581,8 +581,20 @@ public class PrevisionService : IPrevisionService
             // Même règle que le message affiché après l'exécution (CorrespondanceStock) :
             // « m³ » et « m3 » sont la même unité, « Sable » trouve « Sable fin »,
             // la main d'œuvre n'entre jamais en stock.
-            var stocke = !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
+            // Case « En stock » de la ligne, et celle de l'article du plan qu'elle vise.
+            var stocke = l.Stocke && !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
             var r = CorrespondanceStock.Trouver(l.Categorie, l.Designation, l.Unite, l.MateriauId, materiaux, stocke);
+
+            // Matériau hors plan, absent du stock : on le crée, pour suivre ses entrées et sorties.
+            if (CorrespondanceStock.ACreer(r, l.Categorie))
+            {
+                var nouveau = CorrespondanceStock.NouvelArticle(p.ChantierId, l.Designation, l.Unite,
+                    l.PrixUnitaireEstime, l.Quantite);
+                await _uow.Materiaux.AddAsync(nouveau, ct);
+                materiaux.Add(nouveau);   // une 2e ligne du même nom le retrouve
+                r = new CorrespondanceStock.Resultat(nouveau, CorrespondanceStock.Raison.Trouve);
+            }
+
             if (r.Raison != CorrespondanceStock.Raison.Trouve || r.Materiau is null)
             {
                 if (r.Raison is not (CorrespondanceStock.Raison.PasUnMateriau or CorrespondanceStock.Raison.AbsentDuStock
@@ -599,6 +611,7 @@ public class PrevisionService : IPrevisionService
             await _uow.MouvementsMateriau.AddAsync(new MouvementMateriau
             {
                 MateriauxId = mat.Id,
+                Materiau = mat,           // article tout juste créé : son Id n'existe qu'à l'enregistrement
                 DateMouvement = DateTime.UtcNow,
                 QuantiteEntree = l.Quantite,
                 QuantiteSortie = 0,

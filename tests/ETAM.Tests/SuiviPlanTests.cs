@@ -402,3 +402,32 @@ public class RemiseTests
     }
 }
 
+/// <summary>Matériau hors plan absent du stock : créé à l'exécution, sauf case « En stock » décochée.</summary>
+public class CreationStockTests
+{
+    private static readonly List<Materiau> Stock = new()
+    {
+        new() { Id = 1, ChantierId = 10, Categorie = "x", Designation = "Sable fin", Unite = "m3" }
+    };
+
+    [Fact]
+    public void Un_materiau_absent_est_a_creer()
+    {
+        var r = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "Gravillon", "m3", null, Stock);
+        Assert.True(CorrespondanceStock.ACreer(r, RubriquesPrevision.Approvisionnement));
+        var m = CorrespondanceStock.NouvelArticle(10, " Gravillon ", "m3", 45_000, 3);
+        Assert.Equal("Gravillon", m.Designation);
+        Assert.Equal(3m, m.Besoin);
+    }
+
+    [Fact]
+    public void Case_decochee_ou_autre_rubrique_ne_cree_rien()
+    {
+        var decoche = CorrespondanceStock.Trouver(RubriquesPrevision.Approvisionnement, "Gravillon", "m3", null, Stock, stocke: false);
+        Assert.False(CorrespondanceStock.ACreer(decoche, RubriquesPrevision.Approvisionnement));
+
+        var divers = CorrespondanceStock.Trouver(RubriquesPrevision.Divers, "Gravillon", "m3", null, Stock);
+        Assert.False(CorrespondanceStock.ACreer(divers, RubriquesPrevision.Divers));
+    }
+}
+

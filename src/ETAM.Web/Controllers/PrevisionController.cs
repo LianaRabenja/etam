@@ -789,7 +789,7 @@ public class PrevisionController : Controller
                 MateriauId = l.MateriauId, DetteFournisseurId = l.DetteFournisseurId,
                 PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
                 Quantite = l.Quantite, PrixUnitaireEstime = l.PrixAvantRemise ?? l.PrixUnitaireEstime,
-                RemisePourcent = l.RemisePourcent, Observation = l.Observation
+                RemisePourcent = l.RemisePourcent, Stocke = l.Stocke, Observation = l.Observation
             }).ToList()
         };
         return View(dto);
@@ -857,6 +857,7 @@ public class PrevisionController : Controller
             PrevisionGlobaleLigneId = l.PrevisionGlobaleLigneId,
             Quantite = l.Quantite, PrixUnitaireEstime = Remise.Net(l.PrixUnitaireEstime, l.RemisePourcent),
             RemisePourcent = Remise.Borner(l.RemisePourcent),
+            Stocke = l.Stocke,
             PrixAvantRemise = Remise.Avant(l.PrixUnitaireEstime, l.RemisePourcent),
             Observation = l.Observation
         }).ToList();
@@ -890,6 +891,14 @@ public class PrevisionController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Executer(long id, bool utiliserReserve, CancellationToken ct)
     {
+        // Articles du stock avant l'exécution : ceux qui apparaissent ensuite ont été créés par elle.
+        var chantierPrev = await _uow.Previsions.Query().AsNoTracking()
+            .Where(x => x.Id == id).Select(x => (long?)x.ChantierId).FirstOrDefaultAsync(ct);
+        var articlesAvant = chantierPrev is long cp
+            ? (await _uow.Materiaux.Query().AsNoTracking().Where(m => m.ChantierId == cp)
+                .Select(m => m.Id).ToListAsync(ct)).ToHashSet()
+            : new HashSet<long>();
+
         var resultat = await _service.ExecuterAsync(id, utiliserReserve, ct);
         if (!resultat.Succeeded) return Retour(resultat);
 
@@ -910,10 +919,11 @@ public class PrevisionController : Controller
         var nonEntres = new List<string>();
         foreach (var l in p?.Lignes.Where(l => l.Quantite > 0) ?? Enumerable.Empty<PrevisionLigne>())
         {
-            var stocke = !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
+            var stocke = l.Stocke && !(l.PrevisionGlobaleLigneId is long pg && horsStock.Contains(pg));
             var r = CorrespondanceStock.Trouver(l.Categorie, l.Designation, l.Unite, l.MateriauId, materiaux, stocke);
             if (r.Raison == CorrespondanceStock.Raison.Trouve && r.Materiau is not null)
-                entres.Add($"{r.Materiau.Designation} +{l.Quantite:#,0.###} {r.Materiau.Unite}");
+                entres.Add($"{r.Materiau.Designation} +{l.Quantite:#,0.###} {r.Materiau.Unite}"
+                           + (articlesAvant.Contains(r.Materiau.Id) ? "" : " (nouvel article créé)"));
             else if (r.Raison is CorrespondanceStock.Raison.UniteDifferente or CorrespondanceStock.Raison.Ambigu
                      || (r.Raison == CorrespondanceStock.Raison.AbsentDuStock
                          && Texte.Identiques(l.Categorie, RubriquesPrevision.Approvisionnement)))

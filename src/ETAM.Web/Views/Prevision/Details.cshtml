@@ -85,7 +85,12 @@
                     @foreach (var l in groupe)
                     {
                         <tr>
-                            <td class="fw-semibold">@l.Designation</td>
+                            <td class="fw-semibold">@l.Designation
+                                @if (!l.Stocke && ETAM.Domain.Common.StockDepuisPlan.EstAStocker(l.Categorie))
+                                {
+                                    <span class="small text-muted fw-normal ms-1">· pas en stock</span>
+                                }
+                            </td>
                             <td class="small text-muted">@l.Unite</td>
                             <td class="text-end">@l.Quantite.ToString("#,0.###")</td>
                             <td class="text-end">@ETAM.Web.Helpers.RemiseHtml.Prix(l.PrixUnitaireEstime, l.PrixAvantRemise, l.RemisePourcent)</td>

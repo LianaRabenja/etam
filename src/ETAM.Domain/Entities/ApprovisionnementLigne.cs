@@ -41,6 +41,12 @@ public class ApprovisionnementLigne : BaseEntity
 
     /// <summary>Prix unitaire avant remise ; null sans remise.</summary>
     public decimal? PrixAvantRemise { get; set; }
+
+    /// <summary>
+    /// Matériau suivi en stock (rubrique Approvisionnement). Décoché pour ce qui n'a pas
+    /// de stock (consommé aussitôt) : pas d'entrée, ni de création d'article, à l'exécution.
+    /// </summary>
+    public bool Stocke { get; set; } = true;
     public string? Observation { get; set; }
 
     public decimal Total => Quantite * PrixUnitaireEstime;

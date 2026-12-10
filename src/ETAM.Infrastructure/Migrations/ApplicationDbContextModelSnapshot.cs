@@ -218,6 +218,9 @@ namespace ETAM.Infrastructure.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("Stocke")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
 
@@ -1721,6 +1724,9 @@ namespace ETAM.Infrastructure.Migrations
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Stocke")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
