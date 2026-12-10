@@ -566,6 +566,8 @@ public class PrevisionService : IPrevisionService
 
         var motif = MotifEntreeStock(p.Reference);
         var nb = 0;
+        // Articles créés par cette exécution : déjà « à ajouter », ils ne se marquent pas « modifiés ».
+        var crees = new HashSet<Materiau>(ReferenceEqualityComparer.Instance);
 
         // Lignes du plan dont la case « Stock » est décochée (carburant, nourriture…).
         var postes = lignes.Where(l => l.PrevisionGlobaleLigneId.HasValue)
@@ -592,6 +594,7 @@ public class PrevisionService : IPrevisionService
                     l.PrixUnitaireEstime, l.Quantite);
                 await _uow.Materiaux.AddAsync(nouveau, ct);
                 materiaux.Add(nouveau);   // une 2e ligne du même nom le retrouve
+                crees.Add(nouveau);
                 r = new CorrespondanceStock.Resultat(nouveau, CorrespondanceStock.Raison.Trouve);
             }
 
@@ -606,7 +609,10 @@ public class PrevisionService : IPrevisionService
             var mat = r.Materiau;
 
             mat.QuantiteRecue += l.Quantite;
-            _uow.Materiaux.Update(mat);
+            // Un article tout juste créé n'a pas encore d'Id : le marquer « modifié » ferait
+            // échouer l'enregistrement. Il sera inséré avec sa quantité reçue.
+            if (!crees.Contains(mat))
+                _uow.Materiaux.Update(mat);
 
             await _uow.MouvementsMateriau.AddAsync(new MouvementMateriau
             {
