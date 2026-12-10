@@ -79,6 +79,7 @@
                 ${cache('DetteFournisseurId', d.DetteFournisseurId)}
                 <div class="js-reste small text-muted mt-1"></div>
                 <div class="js-stock small mt-1"></div>
+                <div class="js-env small mt-1"></div>
             </td>
             <td>
                 <input name="Lignes[0].Unite" class="form-control form-control-sm js-unite"
@@ -267,9 +268,19 @@
     // ---------- Totaux et restes ----------
     // Le reste se lit en QUANTITÉ (« il reste 8 m³ à demander »), pas en Ariary.
     // Texte gris ; rouge seulement quand la demande dépasse le plan.
+    // Enveloppe Imprévus : les imprévus n'ont souvent pas de prix au plan, seul le
+    // montant réservé à la rubrique compte. Montré en Ariary, et seulement à ceux qui
+    // voient les budgets (la donnée n'est envoyée qu'à eux).
+    const IMPREVUS = norm('Imprévus');
+    function enveloppeImprevus() {
+        return RUB_RESTE.find(r => r.ChantierId === chantierId() && norm(r.Rubrique) === IMPREVUS);
+    }
+
     function recalculer() {
         let total = 0;
         const qteParPoste = {};
+        const env = enveloppeImprevus();
+        let imprevusSaisis = 0;
         const sansChantier = !chantierId();
 
         tbody.querySelectorAll('tr').forEach(tr => {
@@ -315,6 +326,19 @@
             }
             info.innerHTML = html;
             afficherStock(tr, q);
+
+            const divEnv = tr.querySelector('.js-env');
+            if (env && norm(rub) === IMPREVUS) {
+                imprevusSaisis += montant;
+                const reste = env.Prevu - env.Consomme - imprevusSaisis;
+                divEnv.innerHTML = env.Prevu <= 0
+                    ? `<span class="text-muted">Aucun montant réservé aux Imprévus dans le plan du projet</span>`
+                    : reste >= 0
+                        ? `<span class="text-muted">Enveloppe Imprévus : reste ${fmt(reste)} Ar sur ${fmt(env.Prevu)} Ar</span>`
+                        : `<span class="text-danger fw-semibold">Dépasse l'enveloppe Imprévus de ${fmt(-reste)} Ar (${fmt(env.Prevu)} Ar réservés)</span>`;
+            } else {
+                divEnv.innerHTML = '';
+            }
         });
 
         document.getElementById('totalGeneral').textContent = fmt(total) + ' Ar';

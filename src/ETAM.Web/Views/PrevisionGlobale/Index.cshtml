@@ -11,6 +11,9 @@
     }
 </div>
 
+<partial name="_MisesAJour" model='ViewBag.MisesAJour as IEnumerable<ETAM.Web.Services.MiseAJourPlan>'
+         view-data='new ViewDataDictionary(ViewData) { ["References"] = Model.ToDictionary(p => p.Id, p => p.Reference), ["Titre"] = "Dernières mises à jour" }' />
+
 <div class="etam-card p-3">
 <table class="table table-hover align-middle datatable">
     <thead><tr>

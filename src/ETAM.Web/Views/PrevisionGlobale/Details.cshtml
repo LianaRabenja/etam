@@ -134,6 +134,9 @@
     <span class="fw-bold fs-5 text-primary">@Model.Total.ToString("N0") Ar</span>
 </div>
 
+<partial name="_MisesAJour" model='ViewBag.MisesAJour as IEnumerable<ETAM.Web.Services.MiseAJourPlan>'
+         view-data='new ViewDataDictionary(ViewData) { ["Titre"] = "Mises à jour de ce plan" }' />
+
 @if (peutRefuser)
 {
     <div class="modal fade" id="modalRefus" tabindex="-1">

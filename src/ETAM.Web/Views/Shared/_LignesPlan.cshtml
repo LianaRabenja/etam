@@ -19,8 +19,11 @@
                     ?? Enumerable.Empty<ETAM.Domain.Entities.ArticleCatalogue>();
     var postes = ViewBag.PostesGlobaux as IEnumerable<ETAM.Application.DTOs.PosteGlobalDto>
                  ?? Enumerable.Empty<ETAM.Application.DTOs.PosteGlobalDto>();
-    var rubriques = ViewBag.RubriquesReste as IEnumerable<ETAM.Application.DTOs.RubriqueResteDto>
-                    ?? Enumerable.Empty<ETAM.Application.DTOs.RubriqueResteDto>();
+    // Montants des rubriques (enveloppe Imprévus) : Administrateur et Correspondant seulement.
+    var rubriques = ETAM.Web.Helpers.Confidentialite.VoitBudgetsExecution(User)
+        ? ViewBag.RubriquesReste as IEnumerable<ETAM.Application.DTOs.RubriqueResteDto>
+          ?? Enumerable.Empty<ETAM.Application.DTOs.RubriqueResteDto>()
+        : Enumerable.Empty<ETAM.Application.DTOs.RubriqueResteDto>();
     var articlesStock = ViewBag.ArticlesStock as IEnumerable<ETAM.Web.Services.ArticleStockVue>
                         ?? Enumerable.Empty<ETAM.Web.Services.ArticleStockVue>();
     var postesHorsStock = ViewBag.PostesHorsStock as IEnumerable<long> ?? Enumerable.Empty<long>();

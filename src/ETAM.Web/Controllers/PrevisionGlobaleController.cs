@@ -56,6 +56,8 @@ public class PrevisionGlobaleController : Controller
 
         var previsions = await q.OrderByDescending(p => p.DateCreation)
             .Take(filtre is > 0 ? 300 : 500).ToListAsync(ct);
+        // Résumé des dernières mises à jour des plans affichés.
+        ViewBag.MisesAJour = await JournalPlan.ListerAsync(_uow, previsions.Select(p => p.Id), 6, ct);
         return View(previsions);
     }
 
@@ -65,6 +67,7 @@ public class PrevisionGlobaleController : Controller
             .Include(p => p.Chantier).Include(p => p.Lignes)
             .FirstOrDefaultAsync(p => p.Id == id, ct);
         if (prev is null) return NotFound();
+        ViewBag.MisesAJour = await JournalPlan.ListerAsync(_uow, new[] { prev.Id }, 50, ct);
         return View(prev);
     }
 
@@ -152,6 +155,9 @@ public class PrevisionGlobaleController : Controller
             }).ToList()
         };
         await _uow.PrevisionsGlobales.AddAsync(prev, ct);
+        await _uow.SaveChangesAsync(ct);
+        await JournalPlan.NoterAsync(_uow, User, prev, $"Plan créé : {prev.Lignes.Count} ligne(s)",
+            prev.Lignes.GroupBy(l => l.Rubrique).Select(g => $"{g.Key} : {g.Count()} ligne(s)"), ct);
         await _uow.SaveChangesAsync(ct);
         TempData["Success"] = "Prévision globale enregistrée (brouillon).";
         return RedirectToAction(nameof(Details), new { id = prev.Id });
@@ -277,6 +283,14 @@ public class PrevisionGlobaleController : Controller
             return View("Create", dto);
         }
 
+        // Pour le résumé de la mise à jour : le plan avant et après.
+        var avant = prev.Lignes.Select(ResumePlan.Vue).ToList();
+        var apres = dto.Lignes.Select(d => new ResumePlan.LigneVue(d.Id ?? 0, d.Rubrique, d.Designation, d.Unite,
+            d.Quantite, d.PrixUnitaire, d.Stocke)).ToList();
+        var resume = ResumePlan.Comparer(avant, apres);
+        if (!string.Equals(prev.Observation ?? "", dto.Observation ?? "", StringComparison.Ordinal))
+            resume.Add("Observation modifiée");
+
         prev.ChantierId = dto.ChantierId;
         prev.DateCreation = dto.DateCreation;
         prev.Observation = dto.Observation;
@@ -314,6 +328,14 @@ public class PrevisionGlobaleController : Controller
         if (valide)
         {
             stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+            await _uow.SaveChangesAsync(ct);
+            if (StockPlan.Resume(stock) is { } rsStock) resume.Add(rsStock);
+        }
+
+        if (resume.Count > 0)
+        {
+            await JournalPlan.NoterAsync(_uow, User, prev,
+                $"Plan modifié : {resume.Count} changement(s)", resume, ct);
             await _uow.SaveChangesAsync(ct);
         }
 
@@ -353,6 +375,7 @@ public class PrevisionGlobaleController : Controller
         prev.DateSoumission = DateTime.UtcNow;
         prev.MotifRefus = null;
         _uow.PrevisionsGlobales.Update(prev);
+        await JournalPlan.NoterAsync(_uow, User, prev, "Soumis pour validation", null, ct);
         await _uow.SaveChangesAsync(ct);
         TempData["Success"] = "Prévision globale soumise pour validation.";
         return RedirectToAction(nameof(Details), new { id });
@@ -374,6 +397,7 @@ public class PrevisionGlobaleController : Controller
         prev.ValideeParRfId = User.Identity?.Name;
         prev.DateValidationRf = DateTime.UtcNow;
         _uow.PrevisionsGlobales.Update(prev);
+        await JournalPlan.NoterAsync(_uow, User, prev, "Validé par le Responsable financier — en attente de l'Administrateur", null, ct);
         await _uow.SaveChangesAsync(ct);
         TempData["Success"] = "Prévision validée par le Responsable Financier. En attente de l'Administrateur.";
         return RedirectToAction(nameof(Details), new { id });
@@ -400,6 +424,8 @@ public class PrevisionGlobaleController : Controller
         // Le plan est en vigueur : ses matériaux (rubrique Approvisionnement) entrent
         // dans le stock du chantier, sous le même nom, pour que les prévisions les retrouvent.
         var stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+        await JournalPlan.NoterAsync(_uow, User, prev, "Validé par l'Administrateur — plan en vigueur",
+            new[] { StockPlan.Resume(stock) ?? "", StockPlan.ResumeIgnores(stock) ?? "" }, ct);
         await _uow.SaveChangesAsync(ct);
 
         TempData["Success"] = "Prévision validée par l'Administrateur. Elle peut être mise en banque."
@@ -484,6 +510,8 @@ public class PrevisionGlobaleController : Controller
         }
 
         var stock = await StockPlan.SynchroniserAsync(_uow, prev.ChantierId, ct);
+        if (StockPlan.Resume(stock) is { } rs)
+            await JournalPlan.NoterAsync(_uow, User, prev, "Stock mis à jour depuis le plan", new[] { rs }, ct);
         await _uow.SaveChangesAsync(ct);
 
         TempData["Success"] = StockPlan.Resume(stock) ?? "Le stock est déjà à jour avec le plan du projet.";
@@ -514,6 +542,8 @@ public class PrevisionGlobaleController : Controller
         prev.Statut = StatutPrevisionGlobale.Refusee;
         prev.MotifRefus = motif;
         _uow.PrevisionsGlobales.Update(prev);
+        await JournalPlan.NoterAsync(_uow, User, prev, "Refusé",
+            string.IsNullOrWhiteSpace(motif) ? null : new[] { "Motif : " + motif }, ct);
         await _uow.SaveChangesAsync(ct);
         TempData["Success"] = "Prévision globale refusée.";
         return RedirectToAction(nameof(Details), new { id });
@@ -556,6 +586,7 @@ public class PrevisionGlobaleController : Controller
         prev.Statut = StatutPrevisionGlobale.MiseEnBanque;
         prev.DateMiseEnBanque = DateTime.UtcNow;
         _uow.PrevisionsGlobales.Update(prev);
+        await JournalPlan.NoterAsync(_uow, User, prev, "Mis en banque — budget de référence activé", null, ct);
 
         await _uow.SaveChangesAsync(ct);
         TempData["Success"] = $"Prévision globale activée. Budget de référence : {total:N0} Ar, couvert par le compte {compte.Nom} ({compte.Solde:N0} Ar).";

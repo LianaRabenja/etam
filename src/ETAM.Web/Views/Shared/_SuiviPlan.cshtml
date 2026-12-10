@@ -5,11 +5,17 @@
     validées), demandé en attente (demandes de chantier et prévisions pas encore validées),
     reste à demander. Un clic sur l'article montre le détail de chaque demande.
     Utilisé par la liste des prévisions réelles et par la liste des demandes de chantier.
+
+    Rubrique Imprévus : les articles n'ont souvent pas de prix au plan, l'argent se suit
+    donc aussi en Ariary (prévu, sorti) avec l'enveloppe en bas du bloc. Visible par
+    l'Administrateur et le Correspondant seulement.
 *@
 @{
     var plans = Model?.ToList() ?? new List<ETAM.Domain.Suivi.PlanSuivi>();
     var plusieurs = plans.Count > 1;
     string Qte(decimal q) => q.ToString("#,0.###");
+    string Ar(decimal m) => m.ToString("N0") + " Ar";
+    var voitBudgets = ETAM.Web.Helpers.Confidentialite.VoitBudgetsExecution(User);
 }
 
 @foreach (var plan in plans)
@@ -22,6 +28,8 @@
 
         @foreach (var rub in plan.Rubriques)
         {
+            var argent = voitBudgets && ETAM.Domain.Common.Texte.Identiques(rub.Nom, ETAM.Domain.Common.RubriquesPrevision.Imprevus);
+            var nbCol = argent ? 8 : 6;
             <div class="etam-card p-3 mb-3">
                 <h6 class="fw-bold mb-3"><i class="fa-solid fa-folder-open me-1 text-primary"></i> @rub.Nom
                     <span class="text-muted fw-normal">— @rub.Postes.Count article(s)</span></h6>
@@ -33,6 +41,11 @@
                         <th class="text-end">Déjà pris</th>
                         <th class="text-end">En attente</th>
                         <th class="text-end">Reste à demander</th>
+                        @if (argent)
+                        {
+                            <th class="text-end">Prévu (Ar)</th>
+                            <th class="text-end">Sorti (Ar)</th>
+                        }
                     </tr></thead>
                     <tbody>
                     @foreach (var p in rub.Postes)
@@ -82,18 +95,24 @@
                                     @Qte(p.QuantiteRestante)
                                 }
                             </td>
+                            @if (argent)
+                            {
+                                <td class="text-end text-muted">@(p.Prevu > 0 ? p.Prevu.ToString("N0") : "—")</td>
+                                <td class="text-end">@(p.Consomme > 0 ? p.Consomme.ToString("N0") : "—")</td>
+                            }
                         </tr>
                     }
                     @if (rub.HorsPlan.Any())
                     {
                         <tr>
-                            <td colspan="6" class="small text-muted">
+                            <td colspan="@nbCol" class="small text-muted">
                                 <details>
                                     <summary style="cursor:pointer">Hors plan : @rub.HorsPlan.Count ligne(s) sans article prévu</summary>
                                     <ul class="list-unstyled mb-0 mt-1 ms-3">
                                         @foreach (var i in rub.HorsPlan)
                                         {
                                             <li>@i.Date.ToString("dd/MM/yyyy") · @i.Reference · @i.Designation · @Qte(i.Quantite) @i.Unite
+                                                @if (argent) { <text>· @Ar(i.Montant)</text> }
                                                 @if (i.EnCours) { <span class="badge bg-light text-dark border ms-1">en attente</span> }</li>
                                         }
                                     </ul>
@@ -102,6 +121,26 @@
                         </tr>
                     }
                     </tbody>
+                    @if (argent)
+                    {
+                        <tfoot>
+                            <tr class="table-light">
+                                <th colspan="6" class="text-end">
+                                    Enveloppe Imprévus : @Ar(rub.Prevu) — reste
+                                    @if (rub.Reste < 0)
+                                    {
+                                        <span class="text-danger">@Ar(rub.Reste) (dépassée)</span>
+                                    }
+                                    else
+                                    {
+                                        @Ar(rub.Reste)
+                                    }
+                                </th>
+                                <th class="text-end">@rub.Prevu.ToString("N0")</th>
+                                <th class="text-end">@rub.Consomme.ToString("N0")</th>
+                            </tr>
+                        </tfoot>
+                    }
                 </table>
             </div>
         }

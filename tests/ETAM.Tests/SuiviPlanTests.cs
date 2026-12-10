@@ -293,3 +293,33 @@ public class StockDepuisPlanTests
         Assert.Equal(CorrespondanceStock.Raison.NonStocke, r.Raison);
     }
 }
+
+/// <summary>Résumé lisible d'une modification du plan du projet.</summary>
+public class ResumePlanTests
+{
+    private static ResumePlan.LigneVue V(long id, string des, decimal q, decimal pu = 0, bool stocke = true) =>
+        new(id, RubriquesPrevision.Imprevus, des, "u", q, pu, stocke);
+
+    [Fact]
+    public void Dit_ce_qui_a_ete_ajoute_retire_et_change()
+    {
+        var avant = new[] { V(1, "Bonbonne", 2), V(2, "Bidon", 30), V(3, "Rano", 10) };
+        var apres = new[] { V(1, "Bonbonne", 3), V(3, "Rano", 10, 500), V(0, "Bâche", 4) };
+
+        var r = ResumePlan.Comparer(avant, apres);
+
+        Assert.Contains(r, x => x.StartsWith("Ajouté : Bâche"));
+        Assert.Contains(r, x => x == "Retiré : Bidon (Imprévus)");
+        Assert.Contains(r, x => x == "Bonbonne : quantité 2 → 3 u");
+        Assert.Contains(r, x => x.StartsWith(ResumePlan.MarqueMontant + "Rano : prix unitaire"));
+        Assert.DoesNotContain(r, x => x.StartsWith("Rano :"));
+    }
+
+    [Fact]
+    public void Rien_change_donne_un_resume_vide()
+    {
+        var lignes = new[] { V(1, "Bonbonne", 2) };
+        Assert.Empty(ResumePlan.Comparer(lignes, lignes));
+    }
+}
+

@@ -1,0 +1,47 @@
+@model IEnumerable<ETAM.Web.Services.MiseAJourPlan>
+@*
+    Petit résumé des mises à jour du plan du projet : qui, quand, quoi.
+    ViewData["References"] (Dictionary<long, string>) : affiche la référence de chaque
+    plan, pour la liste. ViewData["Titre"] : titre du bloc.
+    Les détails chiffrés (prix) ne s'affichent qu'à l'Administrateur et au Correspondant.
+*@
+@{
+    var liste = Model?.ToList() ?? new List<ETAM.Web.Services.MiseAJourPlan>();
+    var refs = ViewData["References"] as Dictionary<long, string>;
+    var titre = ViewData["Titre"] as string ?? "Mises à jour";
+    var voitMontants = ETAM.Web.Helpers.Confidentialite.VoitBudgetsExecution(User);
+}
+
+@if (liste.Count > 0)
+{
+    <div class="etam-card p-3 mb-3">
+        <h6 class="fw-bold mb-2"><i class="fa-solid fa-clock-rotate-left me-1 text-primary"></i> @titre</h6>
+        <ul class="list-unstyled mb-0 small">
+            @foreach (var m in liste)
+            {
+                var details = ETAM.Web.Services.JournalPlan.DetailsVisibles(m, voitMontants).ToList();
+                <li class="py-1 border-bottom">
+                    <span class="text-muted">@m.Date.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                    · <span class="fw-semibold">@m.Auteur</span>
+                    @if (refs is not null && refs.TryGetValue(m.PlanId, out var reference))
+                    {
+                        <text>· <a asp-action="Details" asp-route-id="@m.PlanId">@reference</a></text>
+                    }
+                    · @m.Titre
+                    @if (details.Count > 0)
+                    {
+                        <details class="mt-1">
+                            <summary class="text-muted" style="cursor:pointer">Voir le détail (@details.Count)</summary>
+                            <ul class="mb-0 mt-1 text-muted">
+                                @foreach (var d in details)
+                                {
+                                    <li>@d</li>
+                                }
+                            </ul>
+                        </details>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}

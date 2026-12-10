@@ -22,7 +22,7 @@ public class AuditController : Controller
         ["Stock"] = new[] { "Matériau", "Mouvement matériau", "Materiau", "MouvementMateriau" },
         ["Prévision réelle"] = new[] { "Prévision", "Ligne de prévision", "Sortie d'argent", "Pièce jointe",
                                        "PrevisionJournaliere", "PrevisionLigne", "Decaissement", "PieceJointe" },
-        ["Plan du projet"] = new[] { "Plan du projet", "Ligne du plan du projet", "PrevisionGlobale", "PrevisionGlobaleLigne" },
+        ["Plan du projet"] = new[] { "Plan du projet", "Ligne du plan du projet", ETAM.Web.Services.JournalPlan.Entite, "PrevisionGlobale", "PrevisionGlobaleLigne" },
         ["Enveloppe du mois"] = new[] { "Enveloppe du mois", "PrevisionMensuelle", "PrevisionMensuelleLigne" },
         ["Demandes de chantier"] = new[] { "Approvisionnement", "Ligne d'approvisionnement", "ApprovisionnementLigne" },
         ["Banque"] = new[] { "Compte bancaire", "Mouvement bancaire", "CompteBancaire", "MouvementBancaire", "Banque" },
